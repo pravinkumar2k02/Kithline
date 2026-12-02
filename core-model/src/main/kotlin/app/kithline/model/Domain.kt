@@ -108,6 +108,7 @@ data class Message(
 }
 
 /** Something waiting to be encrypted and sent. */
+@Serializable
 data class OutboxItem(
     val id: String,
     val recipientId: String,

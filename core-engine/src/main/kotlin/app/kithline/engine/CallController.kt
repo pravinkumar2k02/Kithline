@@ -27,6 +27,7 @@ const val OFFER_LIFETIME_MS = 90_000L
 private const val CLOCK_SKEW_MS = 5 * 60_000L
 private const val RECONNECT_TIMEOUT_MS = 30_000L
 private const val MAX_ICE_RESTARTS = 3
+private const val CONNECT_TIMEOUT_MS = 45_000L
 private const val SIGNAL_TTL_SECONDS = 60L
 private val FINGERPRINT = Regex("a=fingerprint:\\S+ ([0-9A-Fa-f:]+)")
 
@@ -101,7 +102,7 @@ class CallController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            finish(HangupReason.FAILED, notifyPeer = false)
+            finish(HangupReason.FAILED, notifyPeer = false, failure = describe("start", e))
             throw e
         }
         call.ringTimer = scope.launch {
@@ -136,10 +137,11 @@ class CallController(
             send(call.peerId, CallSignal.Answer(call.callId, Protocol.CALL_PROTOCOL_VERSION, sdp, answerSecret.toBase64()))
             signalSent(call)
             applyRemoteCandidates(call)
+            watchConnecting(call)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            finish(HangupReason.FAILED, notifyPeer = true)
+        } catch (e: Exception) {
+            finish(HangupReason.FAILED, notifyPeer = true, failure = describe("accept", e))
         }
     }
 
@@ -382,10 +384,11 @@ class CallController(
             call.remoteDescriptionSet = true
             showSecurityCode(call, key)
             applyRemoteCandidates(call)
+            watchConnecting(call)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            finish(HangupReason.FAILED, notifyPeer = true)
+        } catch (e: Exception) {
+            finish(HangupReason.FAILED, notifyPeer = true, failure = describe("answer", e))
         }
     }
 
@@ -405,8 +408,20 @@ class CallController(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            finish(HangupReason.FAILED, notifyPeer = true)
+        } catch (e: Exception) {
+            finish(HangupReason.FAILED, notifyPeer = true, failure = describe("renegotiate", e))
+        }
+    }
+
+    private fun watchConnecting(call: Session) {
+        scope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            mutex.withLock {
+                val (active, state) = current() ?: return@withLock
+                if (active === call && state.phase == CallPhase.CONNECTING) {
+                    finish(HangupReason.FAILED, notifyPeer = true, failure = "no media path")
+                }
+            }
         }
     }
 
@@ -486,7 +501,9 @@ class CallController(
                         delay(RECONNECT_TIMEOUT_MS)
                         mutex.withLock {
                             val (active, now) = current() ?: return@withLock
-                            if (active === call && now.phase == CallPhase.RECONNECTING) finish(HangupReason.FAILED, notifyPeer = true)
+                            if (active === call && now.phase == CallPhase.RECONNECTING) {
+                                finish(HangupReason.FAILED, notifyPeer = true, failure = "connection lost")
+                            }
                         }
                     }
                 }
@@ -504,12 +521,14 @@ class CallController(
             sendLater(call.peerId, CallSignal.Renegotiate(call.callId, offer, isOffer = true))
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            finish(HangupReason.FAILED, notifyPeer = true)
+        } catch (e: Exception) {
+            finish(HangupReason.FAILED, notifyPeer = true, failure = describe("restart", e))
         }
     }
 
-    private fun finish(reason: HangupReason, notifyPeer: Boolean) {
+    private fun describe(step: String, error: Exception) = "$step: ${error.javaClass.simpleName} ${error.message.orEmpty().take(120)}"
+
+    private fun finish(reason: HangupReason, notifyPeer: Boolean, failure: String? = null) {
         val (call, state) = current() ?: return
         call.ringTimer?.cancel()
         call.reconnectTimer?.cancel()
@@ -527,7 +546,7 @@ class CallController(
                 }
             }
         }
-        mutableState.value = mutableState.value?.copy(phase = CallPhase.ENDED, endReason = reason, recording = RecordingStatus.Off)
+        mutableState.value = mutableState.value?.copy(phase = CallPhase.ENDED, endReason = reason, failure = failure, recording = RecordingStatus.Off)
         session = null
         if (notifyPeer) sendLater(call.peerId, CallSignal.Hangup(call.callId, reason))
     }

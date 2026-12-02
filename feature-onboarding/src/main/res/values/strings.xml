@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onb_welcome_title">Welcome to Kithline</string>
+    <string name="onb_welcome_body">Private messages, files and calls through a server that you or someone you trust runs. The server stores and forwards only ciphertext.</string>
+    <string name="onb_welcome_warning">This is early software that has not had an independent security audit. Do not rely on it where a failure would put someone in danger.</string>
+    <string name="onb_get_started">Get started</string>
+
+    <string name="onb_server_title">Connect to your server</string>
+    <string name="onb_server_body">Start the Kithline server, then scan the QR code it prints or paste the line that begins with kithline://server.</string>
+    <string name="onb_server_field">Server link or https:// address</string>
+    <string name="onb_fingerprint_field">Certificate fingerprint (for self-signed servers)</string>
+    <string name="onb_scan">Scan server QR code</string>
+    <string name="onb_connect">Connect</string>
+    <string name="onb_server_invalid">That is not a valid server link or https address.</string>
+
+    <string name="onb_profile_title">Create your account</string>
+    <string name="onb_profile_body">Your encryption keys are generated on this device now. Your name is sent only inside encrypted messages.</string>
+    <string name="onb_name_field">Your name</string>
+    <string name="onb_device_field">Name of this device</string>
+    <string name="onb_server_confirmed">Server: %1$s</string>
+    <string name="onb_pin_confirmed">Certificate pinned: %1$s…</string>
+    <string name="onb_pin_public">Trusting the certificate authorities of this device.</string>
+    <string name="onb_create">Create account</string>
+    <string name="onb_creating">Generating keys…</string>
+
+    <string name="onb_number_title">Phone number (optional)</string>
+    <string name="onb_number_body">People who know your number can find you. It is shown to them as an unverified number until the server operator confirms it. No SMS is sent, and your contacts are never uploaded.</string>
+    <string name="onb_number_field">Number with country code, e.g. +91 98765 43210</string>
+    <string name="onb_number_discoverable">Let people find me by this number</string>
+    <string name="onb_number_invalid">Enter a valid number starting with + and the country code.</string>
+    <string name="onb_number_save">Save number</string>
+    <string name="onb_skip">Skip</string>
+
+    <string name="onb_safety_title">Before you start</string>
+    <string name="onb_safety_recovery">Your account exists only on this device. There is no password reset and no cloud backup: if you uninstall the app, clear its data or lose the phone, the account and its messages cannot be recovered.</string>
+    <string name="onb_safety_verify">Compare safety numbers or scan each other\'s QR code before sharing anything sensitive.</string>
+    <string name="onb_safety_lock">Require screen lock or biometrics to open Kithline</string>
+    <string name="onb_safety_acknowledge">I understand that this account cannot be recovered</string>
+    <string name="onb_finish">Start messaging</string>
+</resources>

@@ -1,0 +1,10 @@
+**/build
+**/.gradle
+**/.kotlin
+**/node_modules
+local.properties
+infra/.env
+**/*.apk
+kithline-data
+server-data
+.git

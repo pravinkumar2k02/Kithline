@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kithline</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_calls">Calls</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="lock_title">Kithline is locked</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_prompt">Unlock Kithline</string>
+
+    <string name="notify_channel_messages">Messages</string>
+    <string name="notify_channel_connection">Background connection</string>
+    <string name="notify_new_message">New message</string>
+    <string name="notify_missed_call">Missed call</string>
+    <string name="notify_connection_title">Kithline is connected</string>
+    <string name="notify_connection_text">Waiting for messages and calls. Turn this off in Settings.</string>
+</resources>

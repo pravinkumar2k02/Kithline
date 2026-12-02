@@ -34,7 +34,7 @@ class Delivery(private val ctx: EngineContext) {
 
     fun enqueue(item: OutboxItem) {
         ctx.chats.saveOutbox(item)
-        wake.trySend(Unit)
+        ctx.afterCommit { wake.trySend(Unit) }
     }
 
     /** Sends one plaintext now. Throws if it cannot be delivered to the server. */
@@ -108,7 +108,8 @@ class Delivery(private val ctx: EngineContext) {
                 ctx.chats.saveOutbox(item.copy(blockedOnKeyChange = true))
                 held.add(item.recipientId)
             } catch (e: ApiFailure) {
-                if (e.status == 429 || e.status >= 500) return@withLock false
+                // A lapsed token, throttling or a server fault passes; the message is not at fault.
+                if (e.status == 401 || e.status == 429 || e.status >= 500) return@withLock false
                 fail(item)
             } catch (_: CryptoException) {
                 fail(item)

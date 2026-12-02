@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_ongoing">Ongoing call</string>
+    <string name="call_incoming_audio">Incoming audio call</string>
+    <string name="call_incoming_video">Incoming video call</string>
+    <string name="call_ongoing">Call in progress</string>
+    <string name="call_someone">Kithline contact</string>
+
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_hang_up">End call</string>
+    <string name="call_dialing">Calling…</string>
+    <string name="call_ringing">Ringing…</string>
+    <string name="call_connecting">Connecting…</string>
+    <string name="call_reconnecting">Reconnecting…</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_end_declined">Call declined</string>
+    <string name="call_end_busy">They are on another call</string>
+    <string name="call_end_timeout">No answer</string>
+    <string name="call_end_failed">The call could not be connected</string>
+    <string name="call_end_security">Call ended: security requirements were not met</string>
+    <string name="call_encrypted">End-to-end encrypted</string>
+    <string name="call_code">Security code %1$s. Read it to each other.</string>
+    <string name="call_peer_muted">Their microphone is off</string>
+    <string name="call_peer_camera_off">Their camera is off</string>
+    <string name="call_relayed">Relayed</string>
+    <string name="call_direct">Direct</string>
+    <string name="call_quality">%1$s · %2$d kbit/s · loss %3$.1f%% · jitter %4$.0f ms</string>
+
+    <string name="call_mute">Mute microphone</string>
+    <string name="call_unmute">Unmute microphone</string>
+    <string name="call_camera_off">Turn camera off</string>
+    <string name="call_camera_on">Turn camera on</string>
+    <string name="call_switch_camera">Switch camera</string>
+    <string name="call_audio_route">Audio output</string>
+    <string name="call_route_earpiece">Phone</string>
+    <string name="call_route_speaker">Speaker</string>
+    <string name="call_route_bluetooth">Bluetooth</string>
+    <string name="call_route_wired">Wired headset</string>
+    <string name="call_share_screen">Share screen</string>
+    <string name="call_stop_sharing">Stop sharing screen</string>
+    <string name="call_record">Record call</string>
+    <string name="call_stop_record">Stop recording</string>
+    <string name="call_permission_needed">Microphone (and camera for video) permission is needed to call.</string>
+    <string name="call_failed_start">The call could not be started.</string>
+
+    <string name="call_record_title">Record this call?</string>
+    <string name="call_record_body">Your contact is asked first. If they agree, the audio of both sides is recorded and stored encrypted on this phone only. Either of you can stop it at any time.</string>
+    <string name="call_record_ask_title">%1$s wants to record this call</string>
+    <string name="call_record_ask_body">If you agree, the audio of both of you is recorded and stored on their phone. You can withdraw at any time.</string>
+    <string name="call_record_law">Laws on recording calls differ between countries and states. I confirm that this recording is lawful where I am and where the other person is.</string>
+    <string name="call_record_request">Ask to record</string>
+    <string name="call_record_allow">Allow recording</string>
+    <string name="call_record_refuse">Refuse</string>
+    <string name="call_record_waiting">Waiting for consent to record…</string>
+    <string name="call_record_agreed">You agreed. Recording is starting…</string>
+    <string name="call_record_active_me">Recording. You are recording this call</string>
+    <string name="call_record_active_peer">Recording. Your contact is recording this call</string>
+    <string name="call_record_withdraw">Stop</string>
+    <string name="call_announce_started">This call is now being recorded.</string>
+    <string name="call_announce_stopped">Call recording has stopped.</string>
+
+    <string name="call_history_title">Calls</string>
+    <string name="call_history_empty">Your calls will appear here.</string>
+    <string name="call_history_missed">Missed</string>
+    <string name="call_history_incoming">Incoming</string>
+    <string name="call_history_outgoing">Outgoing</string>
+    <string name="call_audio">Audio call</string>
+    <string name="call_video">Video call</string>
+    <string name="call_recordings">Recordings</string>
+    <string name="call_recordings_empty">No recordings. A call can be recorded only when everyone on it agrees.</string>
+    <string name="call_play">Play</string>
+    <string name="call_delete">Delete</string>
+    <string name="call_delete_confirm">The recording and its key are erased. This cannot be undone.</string>
+    <string name="call_retention">Delete recordings automatically after</string>
+    <string name="call_retention_days">%1$d days</string>
+    <string name="call_retention_never">Never</string>
+</resources>

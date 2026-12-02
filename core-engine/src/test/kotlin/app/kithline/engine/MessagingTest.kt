@@ -11,6 +11,7 @@ import app.kithline.protocol.ServerAddress
 import app.kithline.protocol.SetPhoneRequest
 import app.kithline.server.execute
 import app.kithline.server.query
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -105,6 +106,36 @@ class MessagingTest {
         await("delete") { bob.chats.message(alice.id, first.id)!!.deleted }
         assertNull(bob.chats.message(alice.id, first.id)!!.content)
         assertTrue(bob.chats.message(alice.id, first.id)!!.editHistory.isEmpty())
+    }
+
+    @Test
+    fun nothingIsSignalledBeforeItIsCommitted() {
+        val (alice, bob) = pair()
+        alice.connect()
+        bob.connect()
+        // A slow commit: any thread woken too early would look, find nothing and go back to sleep.
+        alice.chats.commitDelayMillis = 150
+        bob.chats.commitDelayMillis = 150
+        val seenAtNotification = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val watcher = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            bob.engine.events.collect { event ->
+                if (event is EngineEvent.MessageArrived) {
+                    // Read as another thread would, the way the notification code does.
+                    val visible = java.util.concurrent.CompletableFuture.supplyAsync {
+                        bob.chats.message(event.conversationId, event.messageId) != null
+                    }.get()
+                    seenAtNotification.add(visible)
+                }
+            }
+        }
+        val message = alice.engine.messenger.sendText(bob.id, "are you reading?")
+        await("delivered", 10_000) { alice.chats.message(bob.id, message.id)!!.status == MessageStatus.DELIVERED }
+        bob.engine.messenger.markRead(alice.id)
+        await("read receipt arrives", 10_000) { alice.chats.message(bob.id, message.id)!!.status == MessageStatus.READ }
+        watcher.cancel()
+        assertEquals(listOf(true), seenAtNotification.toList())
+        alice.chats.commitDelayMillis = 0
+        bob.chats.commitDelayMillis = 0
     }
 
     @Test

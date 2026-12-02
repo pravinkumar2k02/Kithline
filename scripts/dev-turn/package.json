@@ -1,0 +1,11 @@
+{
+  "name": "kithline-dev-turn",
+  "private": true,
+  "description": "A small TURN relay for testing on a development machine without coturn. Not for deployment.",
+  "scripts": {
+    "start": "node turn.js"
+  },
+  "dependencies": {
+    "node-turn": "0.0.6"
+  }
+}

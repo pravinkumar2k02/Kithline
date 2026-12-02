@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="con_new_chat">New chat</string>
+    <string name="con_by_number">Find by phone number</string>
+    <string name="con_number_field">Phone number with country code</string>
+    <string name="con_search">Search</string>
+    <string name="con_by_id">Add by Kithline ID</string>
+    <string name="con_id_field">KL-XXXXX-XXXXX-…</string>
+    <string name="con_add">Add</string>
+    <string name="con_scan">Scan a QR code</string>
+    <string name="con_my_code">My QR code and ID</string>
+    <string name="con_saved">Your contacts</string>
+    <string name="con_none_found">Nobody on this server is discoverable by %1$s.</string>
+    <string name="con_invite">Invite</string>
+    <string name="con_invite_text">Message me privately on Kithline. Add me with this link: %1$s</string>
+    <string name="con_recycled_title">This number now leads to a different account</string>
+    <string name="con_recycled_body">%1$s was saved with this number before. The number may have been reassigned, or someone may be impersonating them. Confirm through another channel before trusting it.</string>
+    <string name="con_message">Message</string>
+    <string name="con_invalid_number">Enter a valid number with + and the country code.</string>
+    <string name="con_invalid_id">That is not a valid Kithline ID.</string>
+    <string name="con_own_account">That is your own account.</string>
+    <string name="con_invalid_code">That is not a Kithline contact code.</string>
+    <string name="con_code_mismatch">Warning: the key in this code does not match the key the server gave. Do not trust this contact until you have checked in person.</string>
+    <string name="con_code_title">Add contact</string>
+    <string name="con_code_confirm">Add %1$s to your contacts?</string>
+
+    <string name="con_my_title">My code</string>
+    <string name="con_my_body">Let someone scan this in person to add you with a verified key.</string>
+    <string name="con_share">Share link</string>
+    <string name="con_copy_id">Copy ID</string>
+
+    <string name="con_details">Contact and security</string>
+    <string name="con_rename">Name you see for this contact</string>
+    <string name="con_save">Save</string>
+    <string name="con_id_label">Kithline ID</string>
+    <string name="con_key_changed_title">Security key changed</string>
+    <string name="con_key_changed_body">A device of this contact now has a different encryption key. This happens after reinstalling or resetting keys, and it is also what an interception would look like. Nothing is sent until you accept.</string>
+    <string name="con_accept_key">Accept new key</string>
+    <string name="con_safety_title">Safety number (device %1$d)</string>
+    <string name="con_safety_body">Compare these digits with the ones on your contact\'s screen, or scan their code.</string>
+    <string name="con_scan_safety">Scan their safety code</string>
+    <string name="con_scan_ok">The safety numbers match. Contact marked as verified.</string>
+    <string name="con_scan_bad">The safety numbers do NOT match.</string>
+    <string name="con_no_keys">No keys have been exchanged with this contact yet.</string>
+    <string name="con_verified_switch">I have verified this contact</string>
+    <string name="con_state_verified">Verified</string>
+    <string name="con_state_unverified">Not verified</string>
+    <string name="con_refresh">Check for new keys</string>
+    <string name="con_refreshed">Keys are up to date.</string>
+    <string name="con_block">Block</string>
+    <string name="con_unblock">Unblock</string>
+    <string name="con_block_confirm">Blocked contacts cannot message or call you, and are not told.</string>
+    <string name="con_report">Report</string>
+    <string name="con_report_title">Report this account</string>
+    <string name="con_report_spam">Spam</string>
+    <string name="con_report_abuse">Abuse or harassment</string>
+    <string name="con_report_impersonation">Impersonation</string>
+    <string name="con_report_other">Something else</string>
+    <string name="con_reported">Report sent. No message content was included.</string>
+</resources>

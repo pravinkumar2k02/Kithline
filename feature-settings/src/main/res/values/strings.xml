@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_title">Settings</string>
+    <string name="set_my_code">My QR code and ID</string>
+
+    <string name="set_privacy">Privacy</string>
+    <string name="set_read_receipts">Send read receipts</string>
+    <string name="set_typing">Send typing indicators</string>
+    <string name="set_online">Share when I am online</string>
+    <string name="set_online_summary">You see others\' only if you share yours.</string>
+    <string name="set_last_seen">Share when I was last online</string>
+    <string name="set_number">Phone number</string>
+    <string name="set_number_none">Not set</string>
+    <string name="set_number_unverified">Set, unverified</string>
+    <string name="set_number_verified">Set, verified by the server operator</string>
+    <string name="set_number_field">Number with country code</string>
+    <string name="set_number_discoverable">Let people find me by this number</string>
+    <string name="set_number_save">Save</string>
+    <string name="set_number_remove">Remove</string>
+    <string name="set_number_invalid">Enter a valid number starting with + and the country code.</string>
+
+    <string name="set_security">Security</string>
+    <string name="set_screen_security">Block screenshots and screen recording</string>
+    <string name="set_screen_security_summary">Also hides the app in the recent apps list.</string>
+    <string name="set_app_lock">Require screen lock or biometrics</string>
+    <string name="set_app_lock_unavailable">Set up a screen lock on this device first.</string>
+    <string name="set_notifications">Notification content</string>
+    <string name="set_notifications_full">Name and message</string>
+    <string name="set_notifications_sender">Name only</string>
+    <string name="set_notifications_hidden">Neither</string>
+    <string name="set_relay">Always relay calls</string>
+    <string name="set_relay_summary">Hides your IP address from the person you call. Needs a relay (TURN) server and may lower quality.</string>
+    <string name="set_reset_keys">Reset encryption keys</string>
+    <string name="set_reset_keys_confirm">New identity keys are created for this device. Every contact is warned that your safety number changed, and messages still on the way to you are lost.</string>
+    <string name="set_reset_done">New keys published.</string>
+
+    <string name="set_safety">Safety centre</string>
+    <string name="set_safety_summary">Key changes, unverified and blocked contacts</string>
+    <string name="set_safety_changed">Security key changed — review</string>
+    <string name="set_safety_unverified">Not yet verified</string>
+    <string name="set_safety_blocked">Blocked</string>
+    <string name="set_safety_none">Nothing to review.</string>
+    <string name="set_safety_tips">Verify contacts in person with their QR code or by comparing safety numbers. A phone number alone never proves who someone is: numbers can be reassigned or moved to another SIM.</string>
+
+    <string name="set_devices">Devices</string>
+    <string name="set_this_device">This device</string>
+    <string name="set_device_seen">Last active %1$s</string>
+    <string name="set_device_revoke">Remove</string>
+    <string name="set_device_revoke_confirm">The device loses access immediately and erases its data when it next connects.</string>
+    <string name="set_devices_note">Adding a second device to the same account is not available in this version.</string>
+
+    <string name="set_data">Data and storage</string>
+    <string name="set_stay_connected">Stay connected in the background</string>
+    <string name="set_stay_connected_summary">Receive messages and calls right away, with a permanent notification. Without it, Kithline checks about every 15 minutes while closed and calls ring only while the app is open.</string>
+    <string name="set_wifi_only">Transfer files on Wi-Fi only</string>
+    <string name="set_storage">Encrypted files on this device</string>
+    <string name="set_storage_value">Attachments %1$s · recordings %2$s</string>
+    <string name="set_export">Export my server data</string>
+    <string name="set_export_done">Saved.</string>
+
+    <string name="set_account">Account</string>
+    <string name="set_server">Server</string>
+    <string name="set_logout">Sign out of this device</string>
+    <string name="set_logout_confirm">This device is removed from the server and all Kithline data on it is erased. If it is your only device, the account is deleted and cannot be recovered.</string>
+    <string name="set_logout_offline">The server could not be reached. Erase this device anyway? The server will keep listing it until the account is deleted.</string>
+    <string name="set_erase">Erase</string>
+    <string name="set_delete_account">Delete account</string>
+    <string name="set_delete_account_confirm">Your account, keys and queued data are removed from the server and this device is erased. This cannot be undone.</string>
+    <string name="set_about">About</string>
+    <string name="set_about_body">Kithline %1$s. Free software under the GNU AGPL v3. Messages use Signal\'s libsignal (PQXDH and the Triple Ratchet). This app has not had an independent security audit.</string>
+</resources>

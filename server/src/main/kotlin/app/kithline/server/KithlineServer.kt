@@ -67,6 +67,7 @@ fun Application.kithline(services: Services) {
         // Label requests by route template only, never by raw path (paths contain account ids).
         distinctNotRegisteredRoutes = false
     }
+    services.metrics.registerGauges()
     install(RequestBodyLimit) {
         // Upload parts are the only large bodies.
         bodyLimit { call -> if (call.request.path().startsWith("/v1/attachments/")) services.config.partBytes.toLong() else MAX_JSON_BYTES }

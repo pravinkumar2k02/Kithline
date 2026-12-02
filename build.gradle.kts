@@ -24,6 +24,27 @@ localProps.getProperty("kl.buildDir")?.takeIf { it.isNotBlank() }?.let { root ->
 }
 
 subprojects {
+    // Shared settings of every Android library module; each module declares only what differs.
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            compileSdk = 36
+            buildToolsVersion = "36.0.0"
+            defaultConfig {
+                minSdk = 26
+                testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+            }
+            compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
+        }
+    }
+    plugins.withId("org.jetbrains.kotlin.android") {
+        extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
+            compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+        }
+    }
+
     tasks.withType<Test>().configureEach {
         testLogging {
             events("failed", "skipped")

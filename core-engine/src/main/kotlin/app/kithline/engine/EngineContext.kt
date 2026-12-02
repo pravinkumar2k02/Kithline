@@ -29,14 +29,46 @@ class EngineContext(
     @Volatile
     internal var apiOrNull: KithlineApi? = null
 
-    val api: KithlineApi get() = apiOrNull ?: error("not signed in")
+    /** Rebuilds the client for a saved account on first use, so that creating the engine reads nothing. */
+    internal var attach: () -> Unit = {}
+
+    val api: KithlineApi
+        get() {
+            if (apiOrNull == null) attach()
+            return apiOrNull ?: error("not signed in")
+        }
 
     fun account(): LocalAccount = chats.account() ?: error("not signed in")
 
     fun ownAddress(): PeerAddress = account().let { PeerAddress(it.accountId, it.deviceId) }
 
+    private val deferred = ThreadLocal<MutableList<() -> Unit>?>()
+
     /** Ratchet state and messages change together or not at all. */
-    fun <T> atomic(block: () -> T): T = secrets.transaction { chats.transaction(block) }
+    fun <T> atomic(block: () -> T): T {
+        if (deferred.get() != null) return secrets.transaction { chats.transaction(block) }
+        val actions = mutableListOf<() -> Unit>()
+        deferred.set(actions)
+        val result = try {
+            secrets.transaction { chats.transaction(block) }
+        } finally {
+            deferred.set(null)
+        }
+        actions.forEach { it() }
+        return result
+    }
+
+    /**
+     * Runs [action] once the current transaction has committed, or at once outside one. Anything
+     * that makes another thread look at the database must go through here: before the commit that
+     * thread would not see the change, and nothing would tell it to look again.
+     */
+    fun afterCommit(action: () -> Unit) {
+        val pending = deferred.get()
+        if (pending == null) action() else pending.add(action)
+    }
+
+    fun emit(event: EngineEvent) = afterCommit { events.tryEmit(event) }
 
     fun newId(): String = Bytes.random(16).toBase64Url()
 
@@ -67,7 +99,7 @@ class EngineContext(
         if (contact.keyChangePending) return
         chats.saveContact(contact.copy(keyChangePending = true, trust = app.kithline.model.ContactTrust.UNVERIFIED))
         notice(accountId, SystemEvent.KEY_CHANGED)
-        events.tryEmit(EngineEvent.KeyChanged(accountId))
+        emit(EngineEvent.KeyChanged(accountId))
     }
 
     fun flagNewDevice(accountId: String) {

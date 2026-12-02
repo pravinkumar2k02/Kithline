@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kithline_plum">#43337F</color>
+
+    <!-- AppCompat parent so that the biometric dialog also works on Android 8 and 9. -->
+    <style name="Theme.Kithline" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/kithline_plum</item>
+        <item name="android:colorPrimary">@color/kithline_plum</item>
+    </style>
+</resources>

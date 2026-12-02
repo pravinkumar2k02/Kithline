@@ -68,6 +68,9 @@ class Inbox(
             }
         } catch (_: CryptoException.Replay) {
             // Already handled once.
+        } catch (_: IllegalArgumentException) {
+            // Content that authenticates but makes no sense. Dropping it keeps the queue moving.
+            if (!fromSelf) ctx.atomic { ctx.notice(sender.accountId, SystemEvent.DECRYPTION_FAILED, "content") }
         } catch (e: CryptoException) {
             if (!fromSelf) {
                 ctx.atomic {
@@ -143,7 +146,7 @@ class Inbox(
                 }
             }
             is Content.Receipt -> content.ids.take(500).forEach { applyReceipt(peer, it, content.kind) }
-            is Content.Typing -> ctx.events.tryEmit(EngineEvent.Typing(peer, peer, content.active))
+            is Content.Typing -> ctx.emit(EngineEvent.Typing(peer, peer, content.active))
             is Content.TimerChange -> {
                 val conversation = ctx.directConversation(peer)
                 val seconds = content.seconds.coerceIn(0, 366L * 86_400)
@@ -184,7 +187,7 @@ class Inbox(
             ),
         )
         messenger.control(peer, Content.Receipt(ReceiptKind.DELIVERED, listOf(plaintext.id)))
-        ctx.events.tryEmit(EngineEvent.MessageArrived(peer, plaintext.id))
+        ctx.emit(EngineEvent.MessageArrived(peer, plaintext.id))
         if (content is Content.File) effects.add { transfers.autoDownload(peer, plaintext.id) }
     }
 

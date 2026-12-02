@@ -61,6 +61,8 @@ data class CallState(
     val startedAt: Long,
     val connectedAt: Long = 0,
     val endReason: HangupReason? = null,
+    /** Why a call failed, as a short category for diagnostics. Holds no identifiers or key material. */
+    val failure: String? = null,
     /** Six digits the two people can compare aloud. */
     val securityCode: String? = null,
     val microphoneOn: Boolean = true,

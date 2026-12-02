@@ -34,7 +34,7 @@ class AccountSession(
     var serverInfo: ServerInfo? = null
         private set
 
-    /** Reconnects to the server of an existing account. */
+    /** Points the client at the server of an existing account. */
     fun attach() {
         val account = ctx.chats.account() ?: return
         ctx.apiOrNull = apiFactory(ServerAddress(account.serverUrl, account.serverCertificateSha256), this)

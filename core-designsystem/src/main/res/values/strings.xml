@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ds_back">Back</string>
+    <string name="ds_cancel">Cancel</string>
+    <string name="ds_ok">OK</string>
+    <string name="ds_continue">Continue</string>
+    <string name="ds_qr_code">QR code</string>
+    <string name="ds_scan_prompt">Point the camera at a Kithline QR code</string>
+    <string name="ds_verified">Verified by you</string>
+    <string name="ds_number_verified">Number verified</string>
+    <string name="ds_number_unverified">Unverified number</string>
+    <string name="ds_permission_title">Permission needed</string>
+    <string name="error_network">The server cannot be reached. Check the address and your connection.</string>
+    <string name="error_certificate">The server\'s certificate does not match the saved fingerprint. Do not continue unless you know why it changed.</string>
+    <string name="error_rate_limited">Too many attempts. Please wait and try again.</string>
+    <string name="error_not_found">Not found on this server.</string>
+    <string name="error_key_changed">This contact\'s security key changed. Review it before sending.</string>
+    <string name="error_number_taken">That number is already verified by another account.</string>
+    <string name="error_unsupported_server">This server version is not supported.</string>
+    <string name="error_too_large">That file is too large.</string>
+    <string name="error_generic">Something went wrong.</string>
+</resources>

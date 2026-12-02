@@ -31,12 +31,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val LOW_PREKEYS = 25
 private const val PREKEY_TARGET = 100
 private const val SIGNED_KEY_ROTATION_MS = 7L * 24 * 60 * 60 * 1000
 private const val ENGINE = "engine"
 private const val PENDING_IDENTITY = "pendingIdentity"
+private const val OUTBOX_SWEEP_MS = 30_000L
 
 /** The whole client, independent of Android. The app and the tests drive this same object. */
 class KithlineEngine(
@@ -70,7 +72,7 @@ class KithlineEngine(
     private val receiving = Mutex()
 
     init {
-        session.attach()
+        ctx.attach = session::attach
     }
 
     val account: LocalAccount? get() = ctx.chats.account()
@@ -84,16 +86,19 @@ class KithlineEngine(
     suspend fun run() = coroutineScope {
         launch {
             while (isActive) {
-                if (account != null && !delivery.flush()) {
+                var sent = true
+                quietly { if (account != null) sent = delivery.flush() }
+                if (!sent) {
                     delay(5_000)
                     continue
                 }
-                delivery.wake.receive()
+                // Woken as soon as something is queued; the timeout is a safety net.
+                withTimeoutOrNull(OUTBOX_SWEEP_MS) { delivery.wake.receive() }
             }
         }
         launch {
             while (isActive) {
-                messenger.purgeExpired()
+                quietly { messenger.purgeExpired() }
                 delay(5_000)
             }
         }
@@ -133,6 +138,9 @@ class KithlineEngine(
                 if (e.code == 4401) quietly { session.token(refresh = true) }
             } catch (_: IOException) {
                 // Reconnect below.
+            } catch (_: Exception) {
+                // For example a full disk while storing. Nothing was acknowledged, so reconnecting
+                // delivers it again; one failure must not take the app down.
             } finally {
                 mutableConnected.value = false
             }

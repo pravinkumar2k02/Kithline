@@ -71,6 +71,10 @@ class Transfers(
     private val jobs = ConcurrentHashMap<String, Job>()
     private val partGate = Semaphore(PARALLEL_PARTS)
 
+    /** Whether transfers may use the current network, for the "Wi-Fi only" setting. */
+    @Volatile
+    var networkAllowed: () -> Boolean = { true }
+
     // --- Sending ---
 
     fun sendFile(
@@ -192,6 +196,10 @@ class Transfers(
 
     private suspend fun run(conversationId: String, messageId: String) {
         val message = ctx.chats.message(conversationId, messageId) ?: return
+        if (!networkAllowed()) {
+            settle(conversationId, messageId, TransferStatus.QUEUED)
+            return
+        }
         try {
             settle(conversationId, messageId, TransferStatus.RUNNING)
             if (message.outgoing) upload(conversationId, messageId) else download(conversationId, messageId)
