@@ -18,6 +18,15 @@ application {
     mainClass.set("app.kithline.server.MainKt")
 }
 
+// Windows limits a command line to about 8000 characters. A list of every library exceeds that when
+// the server is unpacked in a deep folder ("The input line is too long"), so use a wildcard instead.
+tasks.named<CreateStartScripts>("startScripts") {
+    doLast {
+        val script = windowsScript.readText()
+        windowsScript.writeText(script.replace(Regex("(?m)^set CLASSPATH=.*$")) { "set CLASSPATH=%APP_HOME%\\lib\\*" })
+    }
+}
+
 dependencies {
     implementation(project(":protocol"))
     implementation(project(":core-common"))

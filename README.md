@@ -27,15 +27,16 @@ through Google are **not** included.
 
 ## Try it
 
-1. **Run the server** on a computer with Java 17 or newer: unzip `kithline-server-*.zip` from the
-   release and run `bin/kithline-server` (`bin\kithline-server.bat` on Windows). It prints a QR code
-   and a `kithline://server?...` line. Allow port 8443 through the firewall.
+1. **Run the server** on a computer with Java 17 or newer: unzip `kithline-server-<version>.zip` from
+   the release and run `kithline-server/bin/kithline-server` (`kithline-server\bin\kithline-server.bat`
+   on Windows, from a normal, non-administrator prompt). It prints a QR code and
+   `kithline://server?...` lines. Allow port 8443 through the firewall.
 2. **Install the app** from the release (the `arm64-v8a` APK fits nearly all phones; `universal`
    fits any). Android 8 or newer.
 3. In the app, scan the server's QR code, choose a name, and add each other by QR code or ID.
 
-Phones must be able to reach the server. Calls between networks also need a TURN relay; see
-[deployment](docs/deployment.md).
+Phones must be able to reach the server, for example on the same Wi-Fi or hotspot. Calls between
+networks also need a TURN relay; see [deployment](docs/deployment.md).
 
 ## Build
 

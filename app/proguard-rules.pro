@@ -1,6 +1,9 @@
 # Native code calls back into these classes by name.
 -keep class org.signal.libsignal.** { *; }
 -keep class org.webrtc.** { *; }
+# WebRTC's JNI glue lives in a second package and the library ships no rules of its own. Without
+# this, loading the native library traps with SIGILL and every call kills a release build.
+-keep class org.jni_zero.** { *; }
 -keep class net.zetetic.database.** { *; }
 
 # Optional annotations referenced by dependencies.

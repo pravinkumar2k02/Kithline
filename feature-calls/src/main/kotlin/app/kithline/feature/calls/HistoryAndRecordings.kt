@@ -243,7 +243,10 @@ fun RecordingsScreen(onBack: () -> Unit, viewModel: RecordingsViewModel = hiltVi
                         supportingContent = { Text("${shortTime(recording.startedAt)} · ${duration(recording.durationMs)} · ${fileSize(recording.bytes)}") },
                         leadingContent = {
                             IconButton(onClick = { viewModel.toggle(recording) }) {
-                                Icon(if (playing == recording.id) Icons.Filled.Stop else Icons.Filled.PlayArrow, stringResource(R.string.call_play))
+                                Icon(
+                                    if (playing == recording.id) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                    stringResource(if (playing == recording.id) R.string.call_stop_playback else R.string.call_play),
+                                )
                             }
                         },
                         trailingContent = {

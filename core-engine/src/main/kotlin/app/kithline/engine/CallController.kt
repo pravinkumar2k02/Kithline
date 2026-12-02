@@ -526,7 +526,8 @@ class CallController(
         }
     }
 
-    private fun describe(step: String, error: Exception) = "$step: ${error.javaClass.simpleName} ${error.message.orEmpty().take(120)}"
+    // The exception text is left out: media errors can quote parts of a session description.
+    private fun describe(step: String, error: Exception) = "$step: ${error.javaClass.simpleName}"
 
     private fun finish(reason: HangupReason, notifyPeer: Boolean, failure: String? = null) {
         val (call, state) = current() ?: return

@@ -71,6 +71,7 @@
     <string name="call_recordings">Recordings</string>
     <string name="call_recordings_empty">No recordings. A call can be recorded only when everyone on it agrees.</string>
     <string name="call_play">Play</string>
+    <string name="call_stop_playback">Stop playback</string>
     <string name="call_delete">Delete</string>
     <string name="call_delete_confirm">The recording and its key are erased. This cannot be undone.</string>
     <string name="call_retention">Delete recordings automatically after</string>

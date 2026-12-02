@@ -4,8 +4,8 @@
 
 Needs Java 17 or newer.
 
-* From a release: unzip `kithline-server-<version>.zip` and run `bin\kithline-server.bat`
-  (Windows) or `bin/kithline-server`.
+* From a release: unzip `kithline-server-<version>.zip` and run
+  `kithline-server\bin\kithline-server.bat` (Windows) or `kithline-server/bin/kithline-server`.
 * From source: `scripts\start-server.ps1` or `scripts/start-server.sh`.
 
 On first start it creates a PostgreSQL database, a TLS certificate and secrets in `kithline-data`,
