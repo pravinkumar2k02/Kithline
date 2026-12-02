@@ -1,7 +1,7 @@
 # One verified, mutually compatible set. AGP 8.13 / Kotlin 2.3.21 / compileSdk 36 is used instead of
 # AGP 9 because it is the combination that has been built and device-tested; see docs/decisions.md.
 [versions]
-agp = "8.13.2"
+agp = "9.5.3"
 kotlin = "2.3.21"
 ksp = "2.3.7"
 hilt = "2.58"
