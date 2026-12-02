@@ -1,0 +1,11 @@
+# Copy to local.properties (never committed).
+sdk.dir=/path/to/Android/Sdk
+
+# Optional: keep build output outside cloud-synced folders.
+# kl.buildDir=C:/Temp/Kithline_build
+
+# Optional release signing. Keep the keystore outside the repository.
+# kl.release.storeFile=/path/outside/repo/kithline-release.p12
+# kl.release.storePassword=
+# kl.release.keyAlias=kithline
+# kl.release.keyPassword=
