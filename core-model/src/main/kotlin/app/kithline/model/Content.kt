@@ -114,9 +114,44 @@ sealed interface Content {
     @SerialName("senderKey")
     data class SenderKey(val groupId: String, val distribution: String) : Content
 
+    /** Carries nothing. Sent so that a contact receives this account's current keys. */
+    @Serializable
+    @SerialName("hello")
+    data object Hello : Content
+
+    /** Sets up a direct phone-to-phone transfer of one file's ciphertext. */
+    @Serializable
+    @SerialName("fileLink")
+    data class FileLink(val signal: FileSignal) : Content
+
     @Serializable
     @SerialName("group")
     data class GroupUpdate(val groupId: String, val name: String, val members: List<GroupRosterEntry>, val revision: Long) : Content
+}
+
+@Serializable
+sealed interface FileSignal {
+    val transferId: String
+
+    @Serializable
+    @SerialName("want")
+    data class Request(override val transferId: String, val attachmentId: String, val offset: Long) : FileSignal
+
+    @Serializable
+    @SerialName("offer")
+    data class Offer(override val transferId: String, val sdp: String) : FileSignal
+
+    @Serializable
+    @SerialName("answer")
+    data class Answer(override val transferId: String, val sdp: String) : FileSignal
+
+    @Serializable
+    @SerialName("ice")
+    data class Candidates(override val transferId: String, val candidates: List<IceCandidateData>) : FileSignal
+
+    @Serializable
+    @SerialName("gone")
+    data class Unavailable(override val transferId: String) : FileSignal
 }
 
 @Serializable

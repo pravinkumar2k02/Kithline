@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.time.Duration
 import javax.sql.DataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,6 +48,8 @@ class Database private constructor(
                     .setDataDirectory(directory)
                     .setCleanDataDirectory(false)
                     .setServerConfig("listen_addresses", "127.0.0.1")
+                    // The default of ten seconds is too short for a busy or slow computer.
+                    .setPGStartupWait(Duration.ofMinutes(2))
                     .start()
                 closers.add { postgres.close() }
                 url = postgres.getJdbcUrl("postgres", "postgres")

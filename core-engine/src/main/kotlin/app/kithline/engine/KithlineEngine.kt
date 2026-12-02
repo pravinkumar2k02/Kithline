@@ -3,8 +3,10 @@ package app.kithline.engine
 import app.kithline.common.fromBase64
 import app.kithline.common.toBase64
 import app.kithline.crypto.SecretStore
+import app.kithline.model.Content
 import app.kithline.model.LocalAccount
 import app.kithline.network.ApiFailure
+import app.kithline.network.Backend
 import app.kithline.network.KithlineApi
 import app.kithline.network.SocketClosed
 import app.kithline.network.SocketEvent
@@ -39,6 +41,7 @@ private const val SIGNED_KEY_ROTATION_MS = 7L * 24 * 60 * 60 * 1000
 private const val ENGINE = "engine"
 private const val PENDING_IDENTITY = "pendingIdentity"
 private const val OUTBOX_SWEEP_MS = 30_000L
+private const val TRANSFER_RETRY_MS = 60_000L
 
 /** The whole client, independent of Android. The app and the tests drive this same object. */
 class KithlineEngine(
@@ -48,22 +51,37 @@ class KithlineEngine(
     private val files: FileArea,
     clock: () -> Long = System::currentTimeMillis,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    apiFactory: (ServerAddress, TokenSource) -> KithlineApi = { address, tokens -> KithlineApi(address, tokens) },
+    apiFactory: (ServerAddress, TokenSource) -> Backend = { address, tokens -> KithlineApi(address, tokens) },
+    /** Hosts to which unencrypted `ws://` relay connections are allowed: only this machine. */
+    insecureRelayHosts: Set<String> = setOf("localhost", "127.0.0.1"),
 ) {
     private val ctx = EngineContext(secrets, chats, signer, files, clock)
 
-    val session = AccountSession(ctx, apiFactory) { revoked() }
+    private val relay = RelayBackend(secrets, clock, insecureHosts = insecureRelayHosts)
+    val session = AccountSession(ctx, apiFactory, { relay }) { revoked() }
     private val delivery = Delivery(ctx)
     private var transfersReference: Transfers? = null
     val messenger: Messenger = Messenger(ctx, delivery) { transfersReference?.removeFiles(it) }
     val transfers: Transfers = Transfers(ctx, messenger, scope).also { transfersReference = it }
     val contacts = Contacts(ctx, delivery)
     val calls = CallController(ctx, delivery, messenger, scope)
-    private val inbox = Inbox(ctx, messenger, transfers, calls)
+    val peerFiles = PeerFiles(ctx, delivery, messenger, scope).also { transfers.peerFiles = it }
+    private val inbox = Inbox(ctx, messenger, transfers, calls, peerFiles)
 
     val crypto get() = ctx.crypto
     val chats get() = ctx.chats
-    val api: KithlineApi get() = ctx.api
+    val api: Backend get() = ctx.api
+
+    /** True for an account that uses public relays instead of a server. */
+    val serverless: Boolean get() = account?.serverUrl == RELAY_ACCOUNT_URL
+
+    fun relaySettings(): RelaySettings = relay.settings()
+
+    /** Takes effect at the next connection. */
+    fun saveRelaySettings(settings: RelaySettings) {
+        relay.saveSettings(settings)
+        relay.close()
+    }
     val events: SharedFlow<EngineEvent> = ctx.events.asSharedFlow()
 
     private val mutableConnected = MutableStateFlow(false)
@@ -79,6 +97,9 @@ class KithlineEngine(
 
     suspend fun register(address: ServerAddress, displayName: String, deviceName: String): LocalAccount =
         session.register(address, displayName, deviceName)
+
+    suspend fun registerWithoutServer(displayName: String, deviceName: String): LocalAccount =
+        session.registerWithoutServer(displayName, deviceName)
 
     // --- Receiving and sending ---
 
@@ -100,6 +121,13 @@ class KithlineEngine(
             while (isActive) {
                 quietly { messenger.purgeExpired() }
                 delay(5_000)
+            }
+        }
+        launch {
+            // Direct file transfers need the other phone online, so waiting ones are tried again.
+            while (isActive) {
+                delay(TRANSFER_RETRY_MS)
+                quietly { if (serverless) transfers.resumePending() }
             }
         }
         var backoff = 1_000L
@@ -168,6 +196,8 @@ class KithlineEngine(
     /** Keeps enough one-time prekeys on the server and rotates the medium-term keys. */
     suspend fun maintain() {
         if (ctx.secrets.get(ENGINE, PENDING_IDENTITY) != null) publishIdentity()
+        // Public relays may drop old events, so an account without a server re-announces itself.
+        if (ctx.api.serverless) ctx.api.uploadKeys(UploadKeysRequest())
         val stock = ctx.api.keyCount()
         if (stock.oneTimePreKeys < LOW_PREKEYS || stock.oneTimeKyberPreKeys < LOW_PREKEYS) {
             ctx.api.uploadKeys(
@@ -192,10 +222,20 @@ class KithlineEngine(
 
     private suspend fun publishIdentity() {
         val challenge = ctx.api.challenge()
-        val keys = ctx.crypto.resetIdentity()
+        // Without a server nobody can hand out one-time keys, so none are made.
+        val keys = ctx.crypto.resetIdentity(if (ctx.api.serverless) 0 else PREKEY_TARGET)
         val signature = ctx.signer.sign(SigningPayloads.replaceIdentity(challenge.nonce.fromBase64(), keys.identityKey.fromBase64()))
         ctx.api.replaceIdentity(ReplaceIdentityRequest(challenge.challengeId, signature.toBase64(), keys))
         ctx.secrets.delete(ENGINE, PENDING_IDENTITY)
+        if (ctx.api.serverless) announceKeys()
+    }
+
+    /**
+     * A server tells senders that their copy of a key is out of date. Without one, contacts hear it
+     * from this phone: a message in a new session makes their app show the safety warning.
+     */
+    private fun announceKeys() = ctx.atomic {
+        ctx.chats.contacts().filterNot { it.blocked }.forEach { messenger.control(it.accountId, Content.Hello) }
     }
 
     // --- Leaving ---

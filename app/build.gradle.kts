@@ -109,6 +109,7 @@ dependencies {
 
     // The Android builds of the libraries that core-crypto compiles against.
     implementation(libs.libsignal.android)
+    implementation(libs.secp256k1.jni.android)
     implementation(libs.tink.android)
 
     implementation(libs.hilt.android)

@@ -12,7 +12,7 @@ import app.kithline.model.LocalAccount
 import app.kithline.model.Message
 import app.kithline.model.MessageStatus
 import app.kithline.model.SystemEvent
-import app.kithline.network.KithlineApi
+import app.kithline.network.Backend
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Shared state of the engine's parts. */
@@ -27,12 +27,12 @@ class EngineContext(
     val events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 256)
 
     @Volatile
-    internal var apiOrNull: KithlineApi? = null
+    internal var apiOrNull: Backend? = null
 
     /** Rebuilds the client for a saved account on first use, so that creating the engine reads nothing. */
     internal var attach: () -> Unit = {}
 
-    val api: KithlineApi
+    val api: Backend
         get() {
             if (apiOrNull == null) attach()
             return apiOrNull ?: error("not signed in")

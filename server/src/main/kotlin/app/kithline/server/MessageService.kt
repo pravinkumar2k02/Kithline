@@ -33,11 +33,13 @@ class MessageService(
     suspend fun send(sender: Principal, destination: String, request: SendRequest): SendResponse {
         limiter.require("send:${sender.accountId}", 1200, 60)
         validateClientMessageId(request.clientMessageId)
+        request.groupId?.let(::validateClientMessageId)
         if (request.suite < Protocol.MIN_SUITE) badRequest("suite_refused")
         if (request.envelopes.size > Limits.MAX_ENVELOPES_PER_SEND) badRequest("too_many_envelopes")
         if (request.envelopes.map { it.deviceId }.toSet().size != request.envelopes.size) badRequest("duplicate_device")
         val contents = request.envelopes.associate { envelope ->
-            if (envelope.type !in setOf(EnvelopeType.SIGNAL, EnvelopeType.PREKEY)) badRequest("invalid_type")
+            val allowed = if (request.groupId == null) setOf(EnvelopeType.SIGNAL, EnvelopeType.PREKEY) else setOf(EnvelopeType.SENDER_KEY)
+            if (envelope.type !in allowed) badRequest("invalid_type")
             envelope.deviceId to decode(envelope.content, "content", Limits.MAX_ENVELOPE_BYTES)
         }
         val now = clock.millis()
@@ -76,7 +78,7 @@ class MessageService(
                 val recipient = Principal(destination, envelope.deviceId)
                 enqueue(
                     this, recipient, sender, envelope.type, request.suite, contents.getValue(envelope.deviceId),
-                    request.clientMessageId, null, request.urgent, now, now + ttl * 1000,
+                    request.clientMessageId, request.groupId, request.urgent, now, now + ttl * 1000,
                 )
                 recipient
             }

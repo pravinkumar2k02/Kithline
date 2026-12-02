@@ -81,108 +81,108 @@ class KithlineApi(
     val address: ServerAddress,
     private val tokens: TokenSource,
     private val client: OkHttpClient = HttpClients.forServer(address),
-) {
+) : Backend {
     private val base = address.url.trimEnd('/')
 
     // --- Without authentication ---
 
-    suspend fun info(): ServerInfo = get("/v1/info", ServerInfo.serializer(), authenticated = false)
+    override suspend fun info(): ServerInfo = get("/v1/info", ServerInfo.serializer(), authenticated = false)
 
-    suspend fun challenge(): ChallengeResponse =
+    override suspend fun challenge(): ChallengeResponse =
         call("POST", "/v1/challenge", EMPTY, authenticated = false).decode(ChallengeResponse.serializer())
 
-    suspend fun register(request: RegisterRequest): SessionResponse =
+    override suspend fun register(request: RegisterRequest): SessionResponse =
         call("POST", "/v1/register", body(RegisterRequest.serializer(), request), authenticated = false)
             .decode(SessionResponse.serializer())
 
-    suspend fun login(request: LoginRequest): SessionResponse =
+    override suspend fun login(request: LoginRequest): SessionResponse =
         call("POST", "/v1/login", body(LoginRequest.serializer(), request), authenticated = false)
             .decode(SessionResponse.serializer())
 
     // --- Account ---
 
-    suspend fun devices(): DeviceListResponse = get("/v1/devices", DeviceListResponse.serializer())
+    override suspend fun devices(): DeviceListResponse = get("/v1/devices", DeviceListResponse.serializer())
 
-    suspend fun removeDevice(deviceId: Int) = call("DELETE", "/v1/devices/$deviceId").discard()
+    override suspend fun removeDevice(deviceId: Int) = call("DELETE", "/v1/devices/$deviceId").discard()
 
-    suspend fun deleteAccount() = call("DELETE", "/v1/account").discard()
+    override suspend fun deleteAccount() = call("DELETE", "/v1/account").discard()
 
-    suspend fun export(): AccountExport = get("/v1/account/export", AccountExport.serializer())
+    override suspend fun export(): AccountExport = get("/v1/account/export", AccountExport.serializer())
 
-    suspend fun privacy(): PrivacySettings = get("/v1/account/privacy", PrivacySettings.serializer())
+    override suspend fun privacy(): PrivacySettings = get("/v1/account/privacy", PrivacySettings.serializer())
 
-    suspend fun setPrivacy(settings: PrivacySettings) =
+    override suspend fun setPrivacy(settings: PrivacySettings) =
         call("PUT", "/v1/account/privacy", body(PrivacySettings.serializer(), settings)).discard()
 
-    suspend fun phoneStatus(): PhoneStatus = get("/v1/account/phone", PhoneStatus.serializer())
+    override suspend fun phoneStatus(): PhoneStatus = get("/v1/account/phone", PhoneStatus.serializer())
 
-    suspend fun setPhone(request: SetPhoneRequest): PhoneStatus =
+    override suspend fun setPhone(request: SetPhoneRequest): PhoneStatus =
         call("PUT", "/v1/account/phone", body(SetPhoneRequest.serializer(), request)).decode(PhoneStatus.serializer())
 
-    suspend fun lookup(e164: String): LookupResponse =
+    override suspend fun lookup(e164: String): LookupResponse =
         call("POST", "/v1/directory/lookup", body(LookupRequest.serializer(), LookupRequest(e164))).decode(LookupResponse.serializer())
 
-    suspend fun account(accountId: String): AccountView = get("/v1/accounts/${segment(accountId)}", AccountView.serializer())
+    override suspend fun account(accountId: String): AccountView = get("/v1/accounts/${segment(accountId)}", AccountView.serializer())
 
-    suspend fun presence(accountId: String): PresenceResponse =
+    override suspend fun presence(accountId: String): PresenceResponse =
         get("/v1/accounts/${segment(accountId)}/presence", PresenceResponse.serializer())
 
-    suspend fun blocks(): BlockListResponse = get("/v1/blocks", BlockListResponse.serializer())
+    override suspend fun blocks(): BlockListResponse = get("/v1/blocks", BlockListResponse.serializer())
 
-    suspend fun block(accountId: String) = call("PUT", "/v1/blocks/${segment(accountId)}", EMPTY).discard()
+    override suspend fun block(accountId: String) = call("PUT", "/v1/blocks/${segment(accountId)}", EMPTY).discard()
 
-    suspend fun unblock(accountId: String) = call("DELETE", "/v1/blocks/${segment(accountId)}").discard()
+    override suspend fun unblock(accountId: String) = call("DELETE", "/v1/blocks/${segment(accountId)}").discard()
 
-    suspend fun report(request: ReportRequest) = call("POST", "/v1/reports", body(ReportRequest.serializer(), request)).discard()
+    override suspend fun report(request: ReportRequest) = call("POST", "/v1/reports", body(ReportRequest.serializer(), request)).discard()
 
     // --- Keys and messages ---
 
-    suspend fun uploadKeys(request: UploadKeysRequest) = call("PUT", "/v1/keys", body(UploadKeysRequest.serializer(), request)).discard()
+    override suspend fun uploadKeys(request: UploadKeysRequest) = call("PUT", "/v1/keys", body(UploadKeysRequest.serializer(), request)).discard()
 
-    suspend fun keyCount(): KeyCountResponse = get("/v1/keys/count", KeyCountResponse.serializer())
+    override suspend fun keyCount(): KeyCountResponse = get("/v1/keys/count", KeyCountResponse.serializer())
 
-    suspend fun replaceIdentity(request: ReplaceIdentityRequest) =
+    override suspend fun replaceIdentity(request: ReplaceIdentityRequest) =
         call("POST", "/v1/keys/identity", body(ReplaceIdentityRequest.serializer(), request)).discard()
 
-    suspend fun bundles(accountId: String, deviceId: Int? = null): PreKeyBundleResponse = get(
+    override suspend fun bundles(accountId: String, deviceId: Int?): PreKeyBundleResponse = get(
         "/v1/accounts/${segment(accountId)}/prekeys" + (deviceId?.let { "?device=$it" } ?: ""),
         PreKeyBundleResponse.serializer(),
     )
 
-    suspend fun send(accountId: String, request: SendRequest): SendResponse =
+    override suspend fun send(accountId: String, request: SendRequest): SendResponse =
         call("POST", "/v1/accounts/${segment(accountId)}/messages", body(SendRequest.serializer(), request))
             .decode(SendResponse.serializer())
 
-    suspend fun pending(): PendingResponse = get("/v1/messages", PendingResponse.serializer())
+    override suspend fun pending(): PendingResponse = get("/v1/messages", PendingResponse.serializer())
 
-    suspend fun acknowledge(ids: List<String>) = call("POST", "/v1/messages/ack", body(AckRequest.serializer(), AckRequest(ids))).discard()
+    override suspend fun acknowledge(ids: List<String>) = call("POST", "/v1/messages/ack", body(AckRequest.serializer(), AckRequest(ids))).discard()
 
     // --- Calls ---
 
-    suspend fun iceConfig(): IceConfig = get("/v1/calls/ice", IceConfig.serializer())
+    override suspend fun iceConfig(): IceConfig = get("/v1/calls/ice", IceConfig.serializer())
 
     // --- Attachments ---
 
-    suspend fun createUpload(size: Long): UploadState =
+    override suspend fun createUpload(size: Long): UploadState =
         call("POST", "/v1/attachments", body(CreateUploadRequest.serializer(), CreateUploadRequest(size))).decode(UploadState.serializer())
 
-    suspend fun uploadState(id: String): UploadState = get("/v1/attachments/${segment(id)}/status", UploadState.serializer())
+    override suspend fun uploadState(id: String): UploadState = get("/v1/attachments/${segment(id)}/status", UploadState.serializer())
 
-    suspend fun uploadPart(id: String, part: Int, bytes: ByteArray, sha256: ByteArray) = call(
+    override suspend fun uploadPart(id: String, part: Int, bytes: ByteArray, sha256: ByteArray) = call(
         "PUT", "/v1/attachments/${segment(id)}/parts/$part", bytes.toRequestBody(BINARY),
         headers = mapOf("X-Content-SHA256" to sha256.toBase64()),
     ).discard()
 
-    suspend fun completeUpload(id: String): UploadState =
+    override suspend fun completeUpload(id: String): UploadState =
         call("POST", "/v1/attachments/${segment(id)}/complete", EMPTY).decode(UploadState.serializer())
 
-    suspend fun deleteAttachment(id: String) = call("DELETE", "/v1/attachments/${segment(id)}").discard()
+    override suspend fun deleteAttachment(id: String) = call("DELETE", "/v1/attachments/${segment(id)}").discard()
 
     /**
      * Streams an attachment from [offset]. [consume] receives the body and whether the server
      * honoured the offset; if not, it starts again from the beginning.
      */
-    suspend fun download(id: String, offset: Long, consume: suspend (InputStream, resumed: Boolean) -> Unit) {
+    override suspend fun download(id: String, offset: Long, consume: suspend (InputStream, resumed: Boolean) -> Unit) {
         val headers = if (offset > 0) mapOf("Range" to "bytes=$offset-") else emptyMap()
         call("GET", "/v1/attachments/${segment(id)}", headers = headers).use { response ->
             withContext(Dispatchers.IO) {
@@ -198,7 +198,7 @@ class KithlineApi(
     // --- Real time ---
 
     /** One WebSocket session. The flow fails when the socket ends; the caller decides on reconnecting. */
-    fun socket(): Flow<SocketEvent> = callbackFlow {
+    override fun socket(): Flow<SocketEvent> = callbackFlow {
         val request = Request.Builder().url("$base/v1/ws").header("Authorization", "Bearer ${tokens.token(false)}").build()
         val socket = client.newWebSocket(
             request,

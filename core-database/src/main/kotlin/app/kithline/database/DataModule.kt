@@ -1,6 +1,7 @@
 package app.kithline.database
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import androidx.room.Room
 import app.kithline.engine.FileArea
 import app.kithline.engine.KithlineEngine
@@ -50,6 +51,12 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun engine(database: KithlineDatabase, files: FileArea): KithlineEngine =
-        KithlineEngine(RoomSecretStore(database), RoomChatStore(database), KeystoreDeviceSigner(), files)
+    fun engine(@ApplicationContext context: Context, database: KithlineDatabase, files: FileArea): KithlineEngine {
+        // Debuggable builds may also talk to a test relay on the emulator's host computer.
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        return KithlineEngine(
+            RoomSecretStore(database), RoomChatStore(database), KeystoreDeviceSigner(), files,
+            insecureRelayHosts = if (debuggable) setOf("localhost", "127.0.0.1", "10.0.2.2") else setOf("localhost", "127.0.0.1"),
+        )
+    }
 }

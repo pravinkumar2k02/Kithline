@@ -2,7 +2,7 @@ package app.kithline.engine
 
 import app.kithline.common.Bytes
 import app.kithline.model.Message
-import app.kithline.network.KithlineApi
+import app.kithline.network.Backend
 import app.kithline.protocol.ServerAddress
 import app.kithline.server.KithlineServer
 import app.kithline.server.ServerConfig
@@ -47,7 +47,7 @@ class TestServer(partBytes: Int = 64 * 1024) : AutoCloseable {
     private val clients = mutableListOf<Client>()
 
     fun client(name: String, register: Boolean = true): Client {
-        val client = Client(this, name, directory.resolve("client-${clients.size}"))
+        val client = Client(name, directory.resolve("client-${clients.size}"))
         clients.add(client)
         if (register) runBlocking { client.engine.register(address, name, "$name's phone") }
         return client
@@ -60,7 +60,7 @@ class TestServer(partBytes: Int = 64 * 1024) : AutoCloseable {
     }
 }
 
-class Client(private val world: TestServer, val name: String, val root: File) : AutoCloseable {
+class Client(val name: String, val root: File) : AutoCloseable {
     val secrets = InMemorySecretStore()
     val chats = InMemoryChatStore()
     val signer = SoftwareDeviceSigner()
@@ -100,7 +100,7 @@ class Client(private val world: TestServer, val name: String, val root: File) : 
 
     fun notices(with: Client) = chats.messages(with.id).mapNotNull { it.system }
 
-    fun api(): KithlineApi = engine.api
+    fun api(): Backend = engine.api
 
     override fun close() {
         disconnect()

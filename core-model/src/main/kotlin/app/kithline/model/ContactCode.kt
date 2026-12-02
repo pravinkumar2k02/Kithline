@@ -5,8 +5,9 @@ package app.kithline.model
  * their identity keys. Scanned in person it verifies the key; received through a third party it is
  * only a convenient way to find them.
  */
-data class ContactCode(val accountId: String, val identitySha256: String?) {
-    fun toUri(): String = "kithline://add?id=$accountId" + (identitySha256?.let { "&k=$it" } ?: "")
+data class ContactCode(val accountId: String, val identitySha256: String?, val relayKey: String? = null) {
+    fun toUri(): String =
+        "kithline://add?id=$accountId" + (identitySha256?.let { "&k=$it" } ?: "") + (relayKey?.let { "&p=$it" } ?: "")
 
     companion object {
         private val ID = Regex("[0-9A-Z]{26}")
@@ -19,7 +20,9 @@ data class ContactCode(val accountId: String, val identitySha256: String?) {
             val id = values["id"]?.takeIf(ID::matches) ?: return null
             val fingerprint = values["k"]
             if (fingerprint != null && !FINGERPRINT.matches(fingerprint)) return null
-            return ContactCode(id, fingerprint)
+            val relayKey = values["p"]
+            if (relayKey != null && !FINGERPRINT.matches(relayKey)) return null
+            return ContactCode(id, fingerprint, relayKey)
         }
     }
 }

@@ -71,6 +71,14 @@ object SigningPayloads {
     fun linkStatus(nonce: ByteArray, requestId: String): ByteArray =
         encode("kithline/link-status/v1", nonce, requestId.toByteArray())
 
+    /** Covers every field of a message sent through public relays, binding it to the sender's account key. */
+    fun relayEnvelope(
+        to: String, from: String, boxKey: String, type: Int, suite: Int, messageId: String, groupId: String, content: ByteArray,
+    ): ByteArray = encode(
+        "kithline/relay-envelope/v1", to.toByteArray(), from.toByteArray(), boxKey.toByteArray(), type.toString().toByteArray(),
+        suite.toString().toByteArray(), messageId.toByteArray(), groupId.toByteArray(), content,
+    )
+
     fun replaceIdentity(nonce: ByteArray, identityKey: ByteArray): ByteArray =
         encode("kithline/replace-identity/v1", nonce, identityKey)
 }

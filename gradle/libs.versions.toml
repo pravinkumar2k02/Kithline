@@ -29,6 +29,7 @@ paging = "3.4.1"
 sqlcipher = "4.20.0"
 libphonenumber = "9.0.44"
 libsignal = "0.86.5"
+secp256k1 = "0.24.0"
 tink = "1.24.0"
 webrtc = "144.7559.15"
 zxing = "3.5.4"
@@ -102,6 +103,9 @@ sqlcipher = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher
 
 libphonenumber = { module = "com.googlecode.libphonenumber:libphonenumber", version.ref = "libphonenumber" }
 libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libsignal" }
+secp256k1 = { module = "fr.acinq.secp256k1:secp256k1-kmp", version.ref = "secp256k1" }
+secp256k1-jni-jvm = { module = "fr.acinq.secp256k1:secp256k1-kmp-jni-jvm", version.ref = "secp256k1" }
+secp256k1-jni-android = { module = "fr.acinq.secp256k1:secp256k1-kmp-jni-android", version.ref = "secp256k1" }
 libsignal-android = { module = "org.signal:libsignal-android", version.ref = "libsignal" }
 tink-jvm = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }

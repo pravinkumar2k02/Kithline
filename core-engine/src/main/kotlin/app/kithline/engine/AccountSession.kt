@@ -4,7 +4,7 @@ import app.kithline.common.fromBase64
 import app.kithline.common.toBase64
 import app.kithline.model.LocalAccount
 import app.kithline.network.ApiFailure
-import app.kithline.network.KithlineApi
+import app.kithline.network.Backend
 import app.kithline.network.TokenSource
 import app.kithline.protocol.DeviceDescriptor
 import app.kithline.protocol.LoginRequest
@@ -22,7 +22,8 @@ class UnsupportedServer(version: Int) : Exception("server speaks API version $ve
 /** Registration and device-key login. There are no passwords and no reusable secrets on the wire. */
 class AccountSession(
     private val ctx: EngineContext,
-    private val apiFactory: (ServerAddress, TokenSource) -> KithlineApi,
+    private val apiFactory: (ServerAddress, TokenSource) -> Backend,
+    private val relayBackend: () -> Backend,
     private val onRevoked: () -> Unit,
 ) : TokenSource {
     private val mutex = Mutex()
@@ -34,13 +35,18 @@ class AccountSession(
     var serverInfo: ServerInfo? = null
         private set
 
-    /** Points the client at the server of an existing account. */
+    /** Points the client at the server, or the relays, of an existing account. */
     fun attach() {
         val account = ctx.chats.account() ?: return
-        ctx.apiOrNull = apiFactory(ServerAddress(account.serverUrl, account.serverCertificateSha256), this)
+        ctx.apiOrNull = if (account.serverUrl == RELAY_ACCOUNT_URL) {
+            relayBackend()
+        } else {
+            apiFactory(ServerAddress(account.serverUrl, account.serverCertificateSha256), this)
+        }
     }
 
     fun detach() {
+        ctx.apiOrNull?.close()
         ctx.apiOrNull = null
         session = null
         serverInfo = null
@@ -74,6 +80,24 @@ class AccountSession(
         ctx.chats.saveAccount(account)
         session = response
         ctx.apiOrNull = api
+        return account
+    }
+
+    /**
+     * Creates an account that needs no server: its id comes from a key generated here, and its public
+     * keys are posted to public relays. Fails if no relay can be reached.
+     */
+    suspend fun registerWithoutServer(displayName: String, deviceName: String): LocalAccount {
+        check(ctx.chats.account() == null) { "already registered" }
+        val backend = relayBackend()
+        ctx.signer.ensureKey()
+        if (!ctx.crypto.hasIdentity()) ctx.crypto.createIdentity()
+        val keys = ctx.crypto.publishableKeys(oneTimeCount = 0)
+        val response = backend.register(RegisterRequest("local", "", "", DeviceDescriptor(deviceName.take(64), "android"), keys))
+        val account = LocalAccount(response.accountId, response.deviceId, displayName.trim().take(64), RELAY_ACCOUNT_URL, null)
+        ctx.chats.saveAccount(account)
+        session = response
+        ctx.apiOrNull = backend
         return account
     }
 

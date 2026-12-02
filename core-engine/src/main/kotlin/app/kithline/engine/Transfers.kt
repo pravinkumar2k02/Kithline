@@ -71,6 +71,9 @@ class Transfers(
     private val jobs = ConcurrentHashMap<String, Job>()
     private val partGate = Semaphore(PARALLEL_PARTS)
 
+    /** Direct phone-to-phone transfer, used when there is no server to hold files. */
+    internal var peerFiles: PeerFiles? = null
+
     /** Whether transfers may use the current network, for the "Wi-Fi only" setting. */
     @Volatile
     var networkAllowed: () -> Boolean = { true }
@@ -187,6 +190,11 @@ class Transfers(
         val pointer = (message.content as? Content.File)?.attachment
         messenger.deleteForMe(conversationId, messageId)
         if (pointer != null && pointer.attachmentId.isNotEmpty()) runCatching { ctx.api.deleteAttachment(pointer.attachmentId) }
+    }
+
+    /** Retries downloads from a contact who has just shown signs of life. */
+    fun resumeFrom(accountId: String) {
+        ctx.chats.activeTransfers().filter { !it.outgoing && it.senderId == accountId }.forEach { start(it.conversationId, it.id) }
     }
 
     /** Continues transfers interrupted by a restart or a lost connection. */
@@ -370,7 +378,7 @@ class Transfers(
             scope.launch(Dispatchers.IO) {
                 try {
                     val target = File(ctx.files.attachments, "$messageId.preview.kl")
-                    fetch(preview, File(ctx.files.attachments, "$messageId.preview.part"), target) {}
+                    fetch(message.senderId, preview, File(ctx.files.attachments, "$messageId.preview.part"), target) {}
                     setState(conversationId, messageId) { it.copy(previewPath = target.absolutePath) }
                 } catch (e: CancellationException) {
                     throw e
@@ -384,10 +392,10 @@ class Transfers(
     }
 
     private suspend fun download(conversationId: String, messageId: String) {
-        val (_, content) = fileContent(conversationId, messageId)
+        val (message, content) = fileContent(conversationId, messageId)
         val target = File(ctx.files.attachments, "$messageId.kl")
         var lastReport = 0L
-        fetch(content.attachment, partFile(messageId), target) { done ->
+        fetch(message.senderId, content.attachment, partFile(messageId), target) { done ->
             val now = System.currentTimeMillis()
             if (now - lastReport >= PROGRESS_INTERVAL_MS) {
                 lastReport = now
@@ -400,12 +408,22 @@ class Transfers(
     }
 
     /** Downloads ciphertext into [part], continuing where it stopped, then checks its hash. */
-    private suspend fun fetch(pointer: AttachmentPointer, part: File, target: File, progress: (Long) -> Unit) {
+    private suspend fun fetch(from: String, pointer: AttachmentPointer, part: File, target: File, progress: (Long) -> Unit) {
         if (pointer.cipherSize <= 0 || pointer.cipherSize > 2 * Limits.DEFAULT_MAX_ATTACHMENT_BYTES) throw CorruptDownload()
         if (target.isFile && target.length() == pointer.cipherSize) return
         ctx.files.attachments.mkdirs()
         if (part.length() > pointer.cipherSize) part.delete()
-        if (part.length() < pointer.cipherSize) {
+        if (part.length() < pointer.cipherSize && ctx.api.serverless) {
+            val direct = peerFiles ?: throw NetworkFailure(IOException("direct transfer unavailable"))
+            var total = part.length()
+            FileOutputStream(part, true).use { output ->
+                direct.receive(from, pointer.attachmentId, total, pointer.cipherSize) { chunk ->
+                    output.write(chunk)
+                    total += chunk.size
+                    progress(total)
+                }
+            }
+        } else if (part.length() < pointer.cipherSize) {
             val job = currentCoroutineContext()
             ctx.api.download(pointer.attachmentId, part.length()) { input, resumed ->
                 FileOutputStream(part, resumed).use { output ->

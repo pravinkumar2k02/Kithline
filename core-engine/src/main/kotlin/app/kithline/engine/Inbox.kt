@@ -31,6 +31,7 @@ class Inbox(
     private val messenger: Messenger,
     private val transfers: Transfers,
     private val calls: CallController,
+    private val peerFiles: PeerFiles,
 ) {
     /** Returns once the envelope is dealt with and may be acknowledged. Never throws for bad input. */
     suspend fun process(envelope: IncomingEnvelope) {
@@ -64,7 +65,13 @@ class Inbox(
                         ctx.flagNewDevice(sender.accountId)
                     }
                 }
-                if (fromSelf) applyOwn(plaintext) else apply(plaintext, sender, effects)
+                if (fromSelf) {
+                    applyOwn(plaintext)
+                } else {
+                    apply(plaintext, sender, effects)
+                    // Their phone is evidently on: downloads waiting for it can continue.
+                    if (ctx.api.serverless && plaintext.content !is Content.FileLink) effects.add { transfers.resumeFrom(sender.accountId) }
+                }
             }
         } catch (_: CryptoException.Replay) {
             // Already handled once.
@@ -156,8 +163,11 @@ class Inbox(
                 }
             }
             is Content.Call -> effects.add { calls.onSignal(sender, content.signal) }
+            is Content.FileLink -> effects.add { peerFiles.onSignal(sender, content.signal) }
             // Not accepted from other accounts, or not supported by this version.
             is Content.SyncSent, is Content.SyncRead, is Content.SenderKey, is Content.GroupUpdate -> Unit
+            // Its effect, a changed key, was noticed while decrypting.
+            Content.Hello -> Unit
         }
     }
 
