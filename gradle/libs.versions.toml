@@ -34,7 +34,7 @@ webrtc = "144.7559.15"
 zxing = "3.5.4"
 zxingEmbedded = "4.3.0"
 # 5.5 requires compileSdk 37.
-okhttp = "5.3.2"
+okhttp = "5.5.1"
 desugar = "2.1.5"
 
 ktor = "3.6.2"
