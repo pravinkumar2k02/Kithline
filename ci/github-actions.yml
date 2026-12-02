@@ -1,3 +1,6 @@
+# Not active yet, and never run. To enable it, move this file to .github/workflows/ci.yml and push
+# with a token that has the "workflow" scope (GitHub CLI: gh auth refresh -s workflow).
+
 name: CI
 
 on:

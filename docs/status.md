@@ -31,6 +31,8 @@ delivery, tampering, resumable and corrupted transfers, call signalling and reco
 * App lock, screenshot blocking, notification settings, pausing transfers from the screen, very large
   files.
 * coturn, Docker Compose, Redis rate limiting, Prometheus and Grafana, the server on Linux or macOS.
+* The CI pipeline. It is written (`ci/github-actions.yml`: tests, Android build and lint, secret and
+  dependency scanning) but is not switched on and has never run.
 
 ## Phases
 
