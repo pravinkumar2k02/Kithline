@@ -1,0 +1,187 @@
+package app.kithline.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * What travels inside the end-to-end encrypted payload. The server never sees any of it.
+ *
+ * [from], [fromDevice] and [to] repeat the routing data so that the receiver can reject a ciphertext
+ * the server has re-attributed or re-addressed.
+ */
+@Serializable
+data class Plaintext(
+    val v: Int,
+    val id: String,
+    val from: String,
+    val fromDevice: Int,
+    val to: String,
+    val sentAt: Long,
+    val content: Content,
+    val profileName: String? = null,
+    /** Disappearing-message lifetime in seconds, when the conversation has one. */
+    val expiresIn: Long? = null,
+)
+
+@Serializable
+data class ReplyRef(val messageId: String, val authorId: String, val excerpt: String)
+
+enum class AttachmentKind { IMAGE, VIDEO, VOICE, AUDIO, FILE }
+
+/** Everything needed to fetch and decrypt one file. Travels only inside the encrypted payload. */
+@Serializable
+data class AttachmentPointer(
+    val attachmentId: String,
+    /** Random per-file key, base64. */
+    val key: String,
+    val size: Long,
+    val cipherSize: Long,
+    val cipherSha256: String,
+    val plainSha256: String,
+    val mime: String,
+    val fileName: String,
+    val kind: AttachmentKind,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0,
+    /** Voice note loudness bars, one byte each (0-100), base64. */
+    val waveform: String? = null,
+    /** Small JPEG shown while scrolling, base64. */
+    val thumbnail: String? = null,
+    /** Medium-sized rendition of a photo, fetched before the original. */
+    val preview: AttachmentPointer? = null,
+)
+
+enum class ReceiptKind { DELIVERED, READ, VIEWED }
+
+@Serializable
+sealed interface Content {
+    @Serializable
+    @SerialName("text")
+    data class Text(val text: String, val replyTo: ReplyRef? = null, val forwarded: Boolean = false) : Content
+
+    @Serializable
+    @SerialName("file")
+    data class File(
+        val attachment: AttachmentPointer,
+        val caption: String = "",
+        val replyTo: ReplyRef? = null,
+        val forwarded: Boolean = false,
+        val viewOnce: Boolean = false,
+    ) : Content
+
+    @Serializable
+    @SerialName("reaction")
+    data class Reaction(val targetId: String, val emoji: String, val remove: Boolean = false) : Content
+
+    @Serializable
+    @SerialName("edit")
+    data class Edit(val targetId: String, val text: String) : Content
+
+    /** A request to delete for everyone. Honoured only from the author of the target. */
+    @Serializable
+    @SerialName("delete")
+    data class Delete(val targetId: String) : Content
+
+    @Serializable
+    @SerialName("receipt")
+    data class Receipt(val kind: ReceiptKind, val ids: List<String>) : Content
+
+    @Serializable
+    @SerialName("typing")
+    data class Typing(val active: Boolean) : Content
+
+    @Serializable
+    @SerialName("timer")
+    data class TimerChange(val seconds: Long) : Content
+
+    @Serializable
+    @SerialName("call")
+    data class Call(val signal: CallSignal) : Content
+
+    /** A copy of something this account sent from another of its devices. */
+    @Serializable
+    @SerialName("syncSent")
+    data class SyncSent(val conversationId: String, val original: Plaintext) : Content
+
+    /** Another of this account's devices has read these messages. */
+    @Serializable
+    @SerialName("syncRead")
+    data class SyncRead(val conversationId: String, val ids: List<String>) : Content
+
+    /** Distributes a sender key for one group over the pairwise session. */
+    @Serializable
+    @SerialName("senderKey")
+    data class SenderKey(val groupId: String, val distribution: String) : Content
+
+    @Serializable
+    @SerialName("group")
+    data class GroupUpdate(val groupId: String, val name: String, val members: List<GroupRosterEntry>, val revision: Long) : Content
+}
+
+@Serializable
+data class GroupRosterEntry(val accountId: String, val admin: Boolean)
+
+@Serializable
+data class IceCandidateData(val sdpMid: String, val sdpMLineIndex: Int, val candidate: String)
+
+enum class HangupReason { HANGUP, DECLINED, CANCELLED, TIMEOUT, BUSY, FAILED, SECURITY }
+
+/** Call signalling. Because it is encrypted by the messaging session, it is bound to both identities. */
+@Serializable
+sealed interface CallSignal {
+    val callId: String
+
+    @Serializable
+    @SerialName("offer")
+    data class Offer(
+        override val callId: String,
+        val version: Int,
+        val video: Boolean,
+        val sdp: String,
+        /** The caller's half of the media key, base64. */
+        val mediaSecret: String,
+        val createdAt: Long,
+    ) : CallSignal
+
+    @Serializable
+    @SerialName("ringing")
+    data class Ringing(override val callId: String) : CallSignal
+
+    @Serializable
+    @SerialName("answer")
+    data class Answer(override val callId: String, val version: Int, val sdp: String, val mediaSecret: String) : CallSignal
+
+    @Serializable
+    @SerialName("ice")
+    data class Candidates(override val callId: String, val candidates: List<IceCandidateData>) : CallSignal
+
+    /** A new offer or answer within an established call, used to restart ICE after a network change. */
+    @Serializable
+    @SerialName("renegotiate")
+    data class Renegotiate(override val callId: String, val sdp: String, val isOffer: Boolean) : CallSignal
+
+    @Serializable
+    @SerialName("hangup")
+    data class Hangup(override val callId: String, val reason: HangupReason) : CallSignal
+
+    @Serializable
+    @SerialName("media")
+    data class MediaState(override val callId: String, val microphoneOn: Boolean, val cameraOn: Boolean) : CallSignal
+
+    @Serializable
+    @SerialName("recordAsk")
+    data class RecordingRequest(override val callId: String, val recordingId: String) : CallSignal
+
+    @Serializable
+    @SerialName("recordReply")
+    data class RecordingReply(override val callId: String, val recordingId: String, val accepted: Boolean) : CallSignal
+
+    @Serializable
+    @SerialName("recordState")
+    data class RecordingState(override val callId: String, val recordingId: String, val active: Boolean) : CallSignal
+
+    @Serializable
+    @SerialName("recordRevoke")
+    data class RecordingRevoke(override val callId: String, val recordingId: String) : CallSignal
+}
