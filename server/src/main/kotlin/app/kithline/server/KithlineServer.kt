@@ -44,11 +44,14 @@ class Services(val config: ServerConfig, val db: Database, val clock: Clock) : A
     val keys = KeyService(db, auth, limiter)
     val directory = DirectoryService(db, keys, limiter, config)
     val messages = MessageService(db, hub, limiter, metrics, clock)
-    val accounts = AccountService(db, directory, hub, limiter, clock)
+    val attachments = AttachmentService(db, FileBlobStore(config.dataDir.resolve("blobs")), limiter, config, clock)
+    val accounts = AccountService(db, directory, hub, attachments, limiter, clock)
+    val turn = TurnService(limiter, config, clock)
 
     suspend fun purgeExpired() {
         auth.purgeExpired()
         messages.purgeExpired()
+        attachments.purgeExpired()
     }
 
     override fun close() {
@@ -64,7 +67,10 @@ fun Application.kithline(services: Services) {
         // Label requests by route template only, never by raw path (paths contain account ids).
         distinctNotRegisteredRoutes = false
     }
-    install(RequestBodyLimit) { bodyLimit { MAX_JSON_BYTES } }
+    install(RequestBodyLimit) {
+        // Upload parts are the only large bodies.
+        bodyLimit { call -> if (call.request.path().startsWith("/v1/attachments/")) services.config.partBytes.toLong() else MAX_JSON_BYTES }
+    }
     install(WebSockets) {
         pingPeriod = 30.seconds
         timeout = 45.seconds
@@ -89,6 +95,7 @@ fun Application.kithline(services: Services) {
         publicRoutes(services)
         accountRoutes(services)
         messagingRoutes(services)
+        attachmentRoutes(services)
         socketRoutes(services)
     }
     launch {

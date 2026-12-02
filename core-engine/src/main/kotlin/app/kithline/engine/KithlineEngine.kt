@@ -1,0 +1,236 @@
+package app.kithline.engine
+
+import app.kithline.common.fromBase64
+import app.kithline.common.toBase64
+import app.kithline.crypto.SecretStore
+import app.kithline.model.LocalAccount
+import app.kithline.network.ApiFailure
+import app.kithline.network.KithlineApi
+import app.kithline.network.SocketClosed
+import app.kithline.network.SocketEvent
+import app.kithline.network.TokenSource
+import app.kithline.protocol.ClientFrame
+import app.kithline.protocol.ReplaceIdentityRequest
+import app.kithline.protocol.ServerAddress
+import app.kithline.protocol.ServerFrame
+import app.kithline.protocol.SigningPayloads
+import app.kithline.protocol.UploadKeysRequest
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private const val LOW_PREKEYS = 25
+private const val PREKEY_TARGET = 100
+private const val SIGNED_KEY_ROTATION_MS = 7L * 24 * 60 * 60 * 1000
+private const val ENGINE = "engine"
+private const val PENDING_IDENTITY = "pendingIdentity"
+
+/** The whole client, independent of Android. The app and the tests drive this same object. */
+class KithlineEngine(
+    secrets: SecretStore,
+    chats: ChatStore,
+    signer: DeviceSigner,
+    private val files: FileArea,
+    clock: () -> Long = System::currentTimeMillis,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    apiFactory: (ServerAddress, TokenSource) -> KithlineApi = { address, tokens -> KithlineApi(address, tokens) },
+) {
+    private val ctx = EngineContext(secrets, chats, signer, files, clock)
+
+    val session = AccountSession(ctx, apiFactory) { revoked() }
+    private val delivery = Delivery(ctx)
+    private var transfersReference: Transfers? = null
+    val messenger: Messenger = Messenger(ctx, delivery) { transfersReference?.removeFiles(it) }
+    val transfers: Transfers = Transfers(ctx, messenger, scope).also { transfersReference = it }
+    val contacts = Contacts(ctx, delivery)
+    val calls = CallController(ctx, delivery, messenger, scope)
+    private val inbox = Inbox(ctx, messenger, transfers, calls)
+
+    val crypto get() = ctx.crypto
+    val chats get() = ctx.chats
+    val api: KithlineApi get() = ctx.api
+    val events: SharedFlow<EngineEvent> = ctx.events.asSharedFlow()
+
+    private val mutableConnected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = mutableConnected.asStateFlow()
+
+    private val receiving = Mutex()
+
+    init {
+        session.attach()
+    }
+
+    val account: LocalAccount? get() = ctx.chats.account()
+
+    suspend fun register(address: ServerAddress, displayName: String, deviceName: String): LocalAccount =
+        session.register(address, displayName, deviceName)
+
+    // --- Receiving and sending ---
+
+    /** Holds the real-time connection until cancelled, reconnecting with increasing delay. */
+    suspend fun run() = coroutineScope {
+        launch {
+            while (isActive) {
+                if (account != null && !delivery.flush()) {
+                    delay(5_000)
+                    continue
+                }
+                delivery.wake.receive()
+            }
+        }
+        launch {
+            while (isActive) {
+                messenger.purgeExpired()
+                delay(5_000)
+            }
+        }
+        var backoff = 1_000L
+        while (isActive) {
+            if (account == null) {
+                delay(1_000)
+                continue
+            }
+            try {
+                var send: ((ClientFrame) -> Boolean)? = null
+                ctx.api.socket().collect { event ->
+                    when (event) {
+                        is SocketEvent.Opened -> {
+                            send = event.send
+                            backoff = 1_000L
+                            mutableConnected.value = true
+                            delivery.wake.trySend(Unit)
+                            launch { quietly { maintain() } }
+                            transfers.resumePending()
+                        }
+                        is SocketEvent.Received -> when (val frame = event.frame) {
+                            is ServerFrame.Delivery -> {
+                                receiving.withLock { inbox.process(frame.envelope) }
+                                val ids = listOf(frame.envelope.id)
+                                if (send?.invoke(ClientFrame.Ack(ids)) != true) quietly { ctx.api.acknowledge(ids) }
+                            }
+                            is ServerFrame.KeysLow -> launch { quietly { maintain() } }
+                            ServerFrame.Drained -> Unit
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SocketClosed) {
+                // Either this device was removed or a token ran out; logging in tells which.
+                if (e.code == 4401) quietly { session.token(refresh = true) }
+            } catch (_: IOException) {
+                // Reconnect below.
+            } finally {
+                mutableConnected.value = false
+            }
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(30_000)
+        }
+    }
+
+    /** One round trip for a background wake-up: fetch, process, acknowledge, send what is waiting. */
+    suspend fun syncOnce() {
+        if (account == null) return
+        do {
+            val page = ctx.api.pending()
+            for (envelope in page.envelopes) {
+                receiving.withLock { inbox.process(envelope) }
+                ctx.api.acknowledge(listOf(envelope.id))
+            }
+        } while (page.more)
+        delivery.flush()
+        messenger.purgeExpired()
+    }
+
+    suspend fun flushOutbox(): Boolean = delivery.flush()
+
+    /** Keeps enough one-time prekeys on the server and rotates the medium-term keys. */
+    suspend fun maintain() {
+        if (ctx.secrets.get(ENGINE, PENDING_IDENTITY) != null) publishIdentity()
+        val stock = ctx.api.keyCount()
+        if (stock.oneTimePreKeys < LOW_PREKEYS || stock.oneTimeKyberPreKeys < LOW_PREKEYS) {
+            ctx.api.uploadKeys(
+                ctx.crypto.newOneTimeKeys(
+                    (PREKEY_TARGET - stock.oneTimePreKeys).coerceAtLeast(0),
+                    (PREKEY_TARGET - stock.oneTimeKyberPreKeys).coerceAtLeast(0),
+                ),
+            )
+        }
+        if (ctx.crypto.newestSignedPreKeyAgeMillis() > SIGNED_KEY_ROTATION_MS) {
+            val rotated: UploadKeysRequest = ctx.crypto.rotateSignedKeys()
+            ctx.api.uploadKeys(rotated)
+        }
+    }
+
+    /** New identity keys for this device. Contacts will be warned that the safety number changed. */
+    suspend fun resetEncryptionKeys() {
+        ctx.api.keyCount() // Fail early when the server cannot be reached.
+        ctx.atomic { ctx.secrets.put(ENGINE, PENDING_IDENTITY, byteArrayOf(1)) }
+        publishIdentity()
+    }
+
+    private suspend fun publishIdentity() {
+        val challenge = ctx.api.challenge()
+        val keys = ctx.crypto.resetIdentity()
+        val signature = ctx.signer.sign(SigningPayloads.replaceIdentity(challenge.nonce.fromBase64(), keys.identityKey.fromBase64()))
+        ctx.api.replaceIdentity(ReplaceIdentityRequest(challenge.challengeId, signature.toBase64(), keys))
+        ctx.secrets.delete(ENGINE, PENDING_IDENTITY)
+    }
+
+    // --- Leaving ---
+
+    /** Revokes this device on the server, then erases local data. Fails if the server is unreachable. */
+    suspend fun logout() {
+        val account = account ?: return
+        try {
+            ctx.api.removeDevice(account.deviceId)
+        } catch (e: ApiFailure) {
+            if (e.status != 401 && e.status != 404) throw e
+        }
+        wipe()
+    }
+
+    suspend fun deleteAccount() {
+        ctx.api.deleteAccount()
+        wipe()
+    }
+
+    /** Erases keys first, which makes any ciphertext left on the storage unreadable. */
+    fun wipe() {
+        session.detach()
+        ctx.signer.delete()
+        ctx.secrets.clear()
+        ctx.chats.clear()
+        listOf(files.attachments, files.temporary, files.recordings).forEach { directory ->
+            directory.listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    private fun revoked() {
+        wipe()
+        ctx.events.tryEmit(EngineEvent.Revoked)
+    }
+
+    private suspend fun quietly(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best effort; retried on the next connection.
+        }
+    }
+}

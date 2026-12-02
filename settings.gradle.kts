@@ -23,5 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = "Kithline"
 
 include(":protocol")
-include(":core-common", ":core-model", ":core-crypto", ":core-testing")
+include(":core-common", ":core-model", ":core-crypto", ":core-network", ":core-engine", ":core-testing")
 include(":server")

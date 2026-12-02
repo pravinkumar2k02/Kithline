@@ -3,6 +3,7 @@ package app.kithline.server
 import app.kithline.protocol.AckRequest
 import app.kithline.protocol.ApiError
 import app.kithline.protocol.ClientFrame
+import app.kithline.protocol.CreateUploadRequest
 import app.kithline.protocol.LoginRequest
 import app.kithline.protocol.LookupRequest
 import app.kithline.protocol.PrivacySettings
@@ -16,11 +17,13 @@ import app.kithline.protocol.ServerInfo
 import app.kithline.protocol.SetPhoneRequest
 import app.kithline.protocol.UploadKeysRequest
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondOutputStream
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -221,5 +224,51 @@ fun Route.socketRoutes(services: Services) {
         }
     }
 }
+
+fun Route.attachmentRoutes(services: Services) {
+    route("/v1") {
+        get("/calls/ice") { call.respond(services.turn.iceConfig(call.principal(services))) }
+        post("/attachments") {
+            val principal = call.principal(services)
+            call.respond(services.attachments.create(principal, call.receive<CreateUploadRequest>().size))
+        }
+        get("/attachments/{id}/status") {
+            call.respond(services.attachments.status(call.principal(services), call.pathId()))
+        }
+        put("/attachments/{id}/parts/{part}") {
+            val principal = call.principal(services)
+            val id = call.pathId()
+            val part = call.parameters["part"]?.toIntOrNull() ?: badRequest("invalid_part")
+            val declared = decode(call.request.headers["X-Content-SHA256"] ?: badRequest("missing_checksum"), "checksum", 32)
+            val bytes = call.receive<ByteArray>()
+            if (bytes.size > services.attachments.maxPartBytes) badRequest("invalid_part_size")
+            services.attachments.putPart(principal, id, part, bytes, declared)
+            call.respond(HttpStatusCode.NoContent)
+        }
+        post("/attachments/{id}/complete") {
+            call.respond(services.attachments.complete(call.principal(services), call.pathId()))
+        }
+        get("/attachments/{id}") {
+            call.principal(services)
+            val id = call.pathId()
+            val size = services.attachments.size(id)
+            val range = parseRange(call.request.headers[HttpHeaders.Range], size)
+            val span = range ?: ByteSpan(0, size - 1)
+            call.response.headers.append(HttpHeaders.AcceptRanges, "bytes")
+            if (range != null) call.response.headers.append(HttpHeaders.ContentRange, "bytes ${span.start}-${span.endInclusive}/$size")
+            call.respondOutputStream(
+                ContentType.Application.OctetStream,
+                if (range != null) HttpStatusCode.PartialContent else HttpStatusCode.OK,
+                span.length,
+            ) { services.attachments.write(id, span, this) }
+        }
+        delete("/attachments/{id}") {
+            services.attachments.delete(call.principal(services), call.pathId())
+            call.respond(HttpStatusCode.NoContent)
+        }
+    }
+}
+
+private fun ApplicationCall.pathId(): String = parameters["id"]?.takeIf { it.length in 20..64 } ?: badRequest("invalid_id")
 
 fun apiError(error: ApiException) = ApiError(error.code, error.message ?: error.code)

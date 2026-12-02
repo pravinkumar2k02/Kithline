@@ -93,6 +93,9 @@ data class Message(
     val starred: Boolean = false,
     val expiresInSeconds: Long = 0,
     val expiresAt: Long = 0,
+    /** When this user read an incoming message; zero while unread. */
+    val readAt: Long = 0,
+    /** A view-once attachment that has been opened and erased. */
     val viewed: Boolean = false,
     val attachment: AttachmentState? = null,
 ) {

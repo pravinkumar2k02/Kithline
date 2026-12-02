@@ -20,12 +20,10 @@ class AccountService(
     private val db: Database,
     private val directory: DirectoryService,
     private val hub: ConnectionHub,
+    private val attachments: AttachmentService,
     private val limiter: RateLimiter,
     private val clock: Clock,
 ) {
-    /** Run after any change to an account's devices or after it is deleted. */
-    private val deviceListeners = mutableListOf<Connection.(String) -> Unit>()
-
     suspend fun devices(principal: Principal): DeviceListResponse = db.tx { DeviceListResponse(deviceInfo(this, principal)) }
 
     private fun deviceInfo(connection: Connection, principal: Principal) = connection.query(
@@ -45,7 +43,6 @@ class AccountService(
             if (removed == 0) notFound("device_unknown")
             val remaining = queryOne("select count(*) from devices where account_id = ?", accountId) { it.getInt(1) }
             if (remaining == 0) deleteAccount(this, accountId)
-            deviceListeners.forEach { it(this, accountId) }
         }
         hub.disconnect(Principal(accountId, deviceId), "revoked")
     }
@@ -54,7 +51,6 @@ class AccountService(
         val devices = db.tx {
             val ids = query("select device_id from devices where account_id = ?", principal.accountId) { it.getInt(1) }
             deleteAccount(this, principal.accountId)
-            deviceListeners.forEach { it(this, principal.accountId) }
             ids
         }
         devices.forEach { hub.disconnect(Principal(principal.accountId, it), "revoked") }
@@ -144,7 +140,7 @@ class AccountService(
             blocked = blocked(this, id),
             groups = emptyList(),
             pendingEnvelopes = queryOne("select count(*) from envelopes where recipient_account = ?", id) { it.getInt(1) } ?: 0,
-            attachmentBytes = 0,
+            attachmentBytes = attachments.used(this, id),
         )
     }
 }

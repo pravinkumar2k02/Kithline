@@ -13,4 +13,5 @@ kotlin {
 
 dependencies {
     api(project(":core-crypto"))
+    api(project(":core-engine"))
 }
