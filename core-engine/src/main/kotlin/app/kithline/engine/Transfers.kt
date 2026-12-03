@@ -498,7 +498,7 @@ class Transfers(
         removeFiles(message)
         val erased = content.copy(attachment = content.attachment.copy(attachmentId = "", key = "", thumbnail = null, preview = null))
         ctx.chats.saveMessage(message.copy(content = erased, attachment = null, viewed = true))
-        messenger.control(conversationId, Content.Receipt(ReceiptKind.VIEWED, listOf(messageId)))
+        messenger.answer(conversationId, message.senderId, Content.Receipt(ReceiptKind.VIEWED, listOf(messageId)))
     }
 
     /** Deleting the file and its key row is cryptographic erasure; flash storage may keep ciphertext. */

@@ -47,6 +47,24 @@ data class Conversation(
     val disappearingSeconds: Long = 0,
 )
 
+/** A group as this device knows it. Every member keeps their own copy; there is no master copy. */
+@Serializable
+data class Group(
+    val id: String,
+    val name: String,
+    val members: List<GroupRosterEntry>,
+    val revision: Long,
+    /** The admin whose list this is, which settles two changes made at the same revision. */
+    val author: String,
+    /** Accounts that left or were removed, with the revision at which that happened. */
+    val departed: Map<String, Long> = emptyMap(),
+    /** This account is no longer a member. */
+    val left: Boolean = false,
+) {
+    fun member(accountId: String): GroupRosterEntry? = members.firstOrNull { it.accountId == accountId }
+    fun isAdmin(accountId: String): Boolean = !left && member(accountId)?.admin == true
+}
+
 enum class MessageStatus { SENDING, SENT, DELIVERED, READ, FAILED, RECEIVED }
 
 enum class SystemEvent {

@@ -8,7 +8,6 @@ import app.kithline.crypto.RelaySigningKey
 import app.kithline.model.AttachmentKind
 import app.kithline.model.CallSignal
 import app.kithline.model.Content
-import app.kithline.model.ContactCode
 import app.kithline.model.ContactTrust
 import app.kithline.model.HangupReason
 import app.kithline.model.MessageStatus
@@ -21,14 +20,11 @@ import app.kithline.network.relay.NostrEvent
 import app.kithline.protocol.EnvelopeType
 import app.kithline.protocol.Protocol
 import app.kithline.protocol.SigningPayloads
-import app.kithline.testing.FakePeerNetwork
 import app.kithline.testing.TestRelay
 import java.io.File
-import java.nio.file.Files
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -50,30 +46,14 @@ class RelayTest {
     @get:Rule
     val limit: Timeout = Timeout.seconds(120)
 
-    private val relay = TestRelay()
-    private val directory = Files.createTempDirectory("kl-relay").toFile()
-    private val peers = FakePeerNetwork()
-    private val clients = mutableListOf<Client>()
+    private val world = RelayWorld()
+    private val relay = world.relay
+    private val peers = world.peers
 
     @After
-    fun stop() {
-        clients.forEach { it.close() }
-        relay.close()
-        directory.deleteRecursively()
-    }
+    fun stop() = world.close()
 
-    private fun client(name: String): Client {
-        val client = Client(name, directory.resolve("client-${clients.size}"))
-        clients.add(client)
-        client.engine.saveRelaySettings(RelaySettings(relays = listOf(relay.url)))
-        client.engine.peerFiles.links = peers.factory()
-        runBlocking { client.engine.registerWithoutServer(name, "$name's phone") }
-        return client
-    }
-
-    private fun Client.addByCode(other: Client): AddedContact = runBlocking {
-        engine.contacts.addFromCode(ContactCode.parse(other.engine.contacts.myCode().toUri())!!, scannedInPerson = true)
-    }
+    private fun client(name: String): Client = world.client(name)
 
     private fun pair(): Pair<Client, Client> {
         val alice = client("Alice")
@@ -82,7 +62,7 @@ class RelayTest {
         return alice to bob
     }
 
-    private fun Client.texts(with: Client) = messages(with).map { (it.content as Content.Text).text }
+    private fun Client.texts(with: Client) = textsIn(with.id)
 
     private fun Client.relayKey() = engine.api.ownRelayKey()!!
 
@@ -408,7 +388,7 @@ class RelayTest {
         val stranger = RelaySigningKey(RelaySigningKey.newSecret())
         val body = Bytes.random(200)
         val signed = SigningPayloads.relayEnvelope(
-            to.relayKey(), claiming.relayKey(), box, EnvelopeType.SIGNAL, Protocol.SUITE_PQXDH_TRIPLE_RATCHET, "forged-message-1", "", body,
+            to.relayKey(), claiming.relayKey(), box, EnvelopeType.SIGNAL, Protocol.SUITE_PQXDH_TRIPLE_RATCHET, "forged-message-1", body,
         )
         val message = buildJsonObject {
             put("v", 1)
@@ -418,7 +398,6 @@ class RelayTest {
             put("type", EnvelopeType.SIGNAL)
             put("suite", Protocol.SUITE_PQXDH_TRIPLE_RATCHET)
             put("id", "forged-message-1")
-            put("group", JsonPrimitive(""))
             put("at", System.currentTimeMillis())
             put("ct", body.toBase64())
             put("sig", stranger.sign(Bytes.sha256(signed)).toBase64())

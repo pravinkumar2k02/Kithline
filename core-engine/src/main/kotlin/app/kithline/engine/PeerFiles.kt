@@ -180,8 +180,10 @@ class PeerFiles(
                 else -> null
             }
         }
-        // Only files in conversations the requester is part of.
-        return ctx.chats.messages(peer).asReversed().firstNotNullOfOrNull(::path)?.let(::File)?.takeIf { it.isFile }
+        // Only files in conversations the requester is part of: one-to-one, or a group they are in.
+        val conversations = listOf(peer) + ctx.groups().filter { !it.left && it.member(peer) != null }.map { it.id }
+        return conversations.firstNotNullOfOrNull { ctx.chats.messages(it).asReversed().firstNotNullOfOrNull(::path) }
+            ?.let(::File)?.takeIf { it.isFile }
     }
 
     private suspend fun serve(exchange: Exchange, request: FileSignal.Request) {

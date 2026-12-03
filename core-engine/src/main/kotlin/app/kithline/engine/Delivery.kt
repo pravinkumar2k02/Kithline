@@ -20,6 +20,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val MAX_ATTEMPTS = 5
+/** Marks a group message that at least one member's copy has left for. */
+private const val REACHED = "groupSent"
 
 fun encodePlaintext(plaintext: Plaintext): ByteArray =
     Protocol.json.encodeToString(Plaintext.serializer(), plaintext).toByteArray()
@@ -118,8 +120,18 @@ class Delivery(private val ctx: EngineContext) {
         true
     }
 
+    fun reachedSomeone(messageId: String): Boolean = ctx.secrets.get(REACHED, messageId) != null
+
+    /** Whether copies of a group message for other members are still queued. */
+    private fun stillQueued(messageId: String) = ctx.chats.outbox().any { it.messageId == messageId }
+
     private fun markSent(item: OutboxItem, messageId: String, sentAt: Long) {
-        val conversationId = item.recipientId
+        val group = item.plaintext.group
+        if (group != null) {
+            ctx.secrets.put(REACHED, messageId, byteArrayOf(1))
+            if (stillQueued(messageId)) return
+        }
+        val conversationId = group ?: item.recipientId
         val message: Message = ctx.chats.message(conversationId, messageId) ?: return
         if (message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) return
         val expiresAt = if (message.expiresInSeconds > 0) sentAt + message.expiresInSeconds * 1000 else 0
@@ -129,8 +141,13 @@ class Delivery(private val ctx: EngineContext) {
     private fun fail(item: OutboxItem) = ctx.atomic {
         ctx.chats.removeOutbox(item.id)
         val messageId = item.messageId ?: return@atomic
-        val message = ctx.chats.message(item.recipientId, messageId) ?: return@atomic
-        if (message.status == MessageStatus.SENDING) ctx.chats.saveMessage(message.copy(status = MessageStatus.FAILED))
+        val group = item.plaintext.group
+        // One member who cannot be reached does not make a group message a failure.
+        if (group != null && stillQueued(messageId)) return@atomic
+        val message = ctx.chats.message(group ?: item.recipientId, messageId) ?: return@atomic
+        if (message.status != MessageStatus.SENDING) return@atomic
+        val status = if (group != null && reachedSomeone(messageId)) MessageStatus.SENT else MessageStatus.FAILED
+        ctx.chats.saveMessage(message.copy(status = status))
     }
 
     /** After the user accepts a new key, releases what was held for it. */

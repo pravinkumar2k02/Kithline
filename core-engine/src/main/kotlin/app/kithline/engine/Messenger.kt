@@ -1,6 +1,7 @@
 package app.kithline.engine
 
 import app.kithline.model.Content
+import app.kithline.model.ConversationKind
 import app.kithline.model.Message
 import app.kithline.model.MessageStatus
 import app.kithline.model.OutboxItem
@@ -24,24 +25,44 @@ fun previewOf(content: Content?): String = when (content) {
 /** Everything the user does in a conversation. */
 class Messenger(private val ctx: EngineContext, private val delivery: Delivery, private val removeFiles: (Message) -> Unit) {
 
-    internal fun plaintext(to: String, content: Content, id: String, expiresIn: Long? = null): Plaintext {
+    internal fun plaintext(to: String, content: Content, id: String, expiresIn: Long? = null, group: String? = null): Plaintext {
         val account = ctx.account()
         return Plaintext(
             v = Protocol.PLAINTEXT_VERSION, id = id, from = account.accountId, fromDevice = account.deviceId, to = to,
-            sentAt = ctx.clock(), content = content, profileName = account.displayName, expiresIn = expiresIn,
+            sentAt = ctx.clock(), content = content, profileName = account.displayName, expiresIn = expiresIn, group = group,
         )
     }
 
-    /** Queues a control message that has no row of its own. */
-    internal fun control(conversationId: String, content: Content, urgent: Boolean = false) {
+    /** The other members of a group, or the peer of a one-to-one conversation. */
+    private fun recipients(conversationId: String): List<String> {
+        val group = ctx.group(conversationId) ?: return listOf(conversationId)
+        if (group.left) return emptyList()
+        val me = ctx.account().accountId
+        return group.members.map { it.accountId }.filterNot { it == me }
+    }
+
+    private fun queueControl(recipient: String, content: Content, group: String?, urgent: Boolean) {
         val id = ctx.newId()
         delivery.enqueue(
-            OutboxItem(id, conversationId, false, plaintext(conversationId, content, id), urgent, null, ctx.clock(), null),
+            OutboxItem(id, recipient, group != null, plaintext(recipient, content, id, group = group), urgent, null, ctx.clock(), null),
         )
+    }
+
+    /** Queues a control message that has no row of its own, for everyone in the conversation. */
+    internal fun control(conversationId: String, content: Content, urgent: Boolean = false) {
+        val group = ctx.group(conversationId)?.id
+        recipients(conversationId).forEach { queueControl(it, content, group, urgent) }
+    }
+
+    /** A control message only [author] of something in the conversation needs, such as a receipt. */
+    internal fun answer(conversationId: String, author: String, content: Content) {
+        val group = ctx.group(conversationId)?.id
+        if (author in recipients(conversationId)) queueControl(author, content, group, urgent = false)
     }
 
     /** Creates the local row for a new outgoing message, without sending it yet. */
     internal fun draftOutgoing(conversationId: String, content: Content, id: String = ctx.newId()): Message {
+        check(ctx.group(conversationId)?.left != true) { "not a member of this group" }
         val conversation = ctx.directConversation(conversationId)
         val now = ctx.clock()
         val message = Message(
@@ -60,13 +81,27 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
     internal fun dispatch(message: Message) {
         val content = message.content ?: return
         val expiresIn = message.expiresInSeconds.takeIf { it > 0 }
-        delivery.enqueue(
-            OutboxItem(
-                message.id, message.conversationId, false,
-                plaintext(message.conversationId, content, message.id, expiresIn),
-                urgent = true, ttlSeconds = null, createdAt = ctx.clock(), messageId = message.id,
-            ),
-        )
+        val group = ctx.group(message.conversationId)?.id
+        val recipients = recipients(message.conversationId)
+        // Alone in a group, there is nobody to wait for.
+        if (recipients.isEmpty()) ctx.chats.saveMessage(message.copy(status = MessageStatus.SENT))
+        for (recipient in recipients) {
+            // One queue entry for each member, all of them carrying the same message.
+            val entry = if (group == null) message.id else "${message.id}_$recipient"
+            delivery.enqueue(
+                OutboxItem(
+                    entry, recipient, group != null, plaintext(recipient, content, message.id, expiresIn, group),
+                    urgent = true, ttlSeconds = null, createdAt = ctx.clock(), messageId = message.id,
+                ),
+            )
+        }
+    }
+
+    /** Takes whatever has not left yet out of the queue; true if some of it never left at all. */
+    private fun unqueue(conversationId: String, messageId: String): Boolean {
+        val waiting = ctx.chats.outbox().filter { it.messageId == messageId && (it.plaintext.group ?: it.recipientId) == conversationId }
+        waiting.forEach { ctx.chats.removeOutbox(it.id) }
+        return waiting.isNotEmpty() && !delivery.reachedSomeone(messageId)
     }
 
     fun replyReference(conversationId: String, messageId: String): ReplyRef? {
@@ -122,17 +157,13 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
         removeFiles(message)
         ctx.chats.saveMessage(message.erased())
         // If it never left, taking it out of the queue is enough.
-        if (ctx.chats.outbox().any { it.id == messageId }) {
-            ctx.chats.removeOutbox(messageId)
-        } else {
-            control(conversationId, Content.Delete(messageId))
-        }
+        if (!unqueue(conversationId, messageId)) control(conversationId, Content.Delete(messageId))
     }
 
     fun deleteForMe(conversationId: String, messageId: String) = ctx.atomic {
         val message = ctx.chats.message(conversationId, messageId) ?: return@atomic
         removeFiles(message)
-        ctx.chats.removeOutbox(messageId)
+        unqueue(conversationId, messageId)
         ctx.chats.deleteMessage(conversationId, messageId)
     }
 
@@ -161,15 +192,17 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
             ctx.chats.saveMessage(it.copy(readAt = now, expiresAt = expiresAt))
         }
         ctx.chats.saveConversation(conversation.copy(unread = 0))
-        val ids = unread.filter { it.system == null }.map { it.id }
-        if (ids.isNotEmpty() && ctx.chats.settings().readReceipts) {
-            ids.chunked(100).forEach { control(conversationId, Content.Receipt(ReceiptKind.READ, it)) }
+        if (!ctx.chats.settings().readReceipts) return@atomic
+        // In a group each author hears only about their own messages.
+        unread.filter { it.system == null }.groupBy { it.senderId }.forEach { (author, messages) ->
+            messages.map { it.id }.chunked(100).forEach { answer(conversationId, author, Content.Receipt(ReceiptKind.READ, it)) }
         }
     }
 
     /** Typing notices are best effort and never queued. */
     suspend fun sendTyping(conversationId: String, active: Boolean) {
-        if (!ctx.chats.settings().typingIndicators) return
+        // Not sent in groups: it would cost a message to every member at every pause.
+        if (!ctx.chats.settings().typingIndicators || ctx.group(conversationId) != null) return
         // Never start a session, and so consume the peer's one-time keys, just to say "typing".
         if (ctx.crypto.sessionDevices(conversationId).isEmpty()) return
         val id = ctx.newId()
@@ -182,7 +215,7 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
         val now = ctx.clock()
         for (message in ctx.chats.expiredMessages(now)) {
             removeFiles(message)
-            ctx.chats.removeOutbox(message.id)
+            unqueue(message.conversationId, message.id)
             ctx.chats.deleteMessage(message.conversationId, message.id)
             ctx.chats.conversation(message.conversationId)?.let { conversation ->
                 val last = ctx.chats.messages(conversation.id).lastOrNull { it.system == null }

@@ -38,6 +38,9 @@ interface Backend {
     /** The key contacts need to reach this account when there is no server. */
     fun ownRelayKey(): String? = null
 
+    /** Where a known account is reached through relays; null with a server. */
+    fun relayKeyOf(accountId: String): String? = null
+
     /** Learns how to reach a contact, from their code. */
     fun remember(accountId: String, relayKey: String) {}
 

@@ -135,7 +135,6 @@ private data class SealedMessage(
     val type: Int,
     val suite: Int,
     val id: String,
-    val group: String = "",
     /** When it was sent, in milliseconds, to restore order. */
     val at: Long,
     val ct: String,
@@ -234,6 +233,8 @@ class RelayBackend(
     }
 
     override fun ownRelayKey(): String = signingKey().publicKey
+
+    override fun relayKeyOf(accountId: String): String? = text(PEERS, accountId)
 
     private fun ownAccountId() = RelayIds.accountId(ownRelayKey())
 
@@ -374,11 +375,10 @@ class RelayBackend(
         val ttl = request.ttlSeconds
         for (envelope in request.envelopes) {
             val content = envelope.content.fromBase64()
-            val group = request.groupId.orEmpty()
-            val signed = SigningPayloads.relayEnvelope(to, me.publicKey, ownBox, envelope.type, request.suite, request.clientMessageId, group, content)
+            val signed = SigningPayloads.relayEnvelope(to, me.publicKey, ownBox, envelope.type, request.suite, request.clientMessageId, content)
             val message = SealedMessage(
                 from = me.publicKey, box = ownBox, to = to, type = envelope.type, suite = request.suite, id = request.clientMessageId,
-                group = group, at = now, ct = envelope.content, sig = me.sign(Bytes.sha256(signed)).toBase64(),
+                at = now, ct = envelope.content, sig = me.sign(Bytes.sha256(signed)).toBase64(),
             )
             val json = Protocol.json.encodeToString(SealedMessage.serializer(), message).toByteArray()
             // Padded to whole blocks; trailing spaces are ignored when parsing.
@@ -412,9 +412,9 @@ class RelayBackend(
             return null
         }
         if (message.v != 1 || message.to != me || !RelayIds.isPublicKey(message.from) || message.from == me) return null
-        if (message.type !in setOf(EnvelopeType.SIGNAL, EnvelopeType.PREKEY, EnvelopeType.SENDER_KEY)) return null
+        if (message.type != EnvelopeType.SIGNAL && message.type != EnvelopeType.PREKEY) return null
         val content = runCatching { message.ct.fromBase64() }.getOrNull() ?: return null
-        val signed = SigningPayloads.relayEnvelope(me, message.from, message.box, message.type, message.suite, message.id, message.group, content)
+        val signed = SigningPayloads.relayEnvelope(me, message.from, message.box, message.type, message.suite, message.id, content)
         val signature = runCatching { message.sig.fromBase64() }.getOrNull() ?: return null
         // The signature proves the sender holds the account key the account id is derived from.
         if (!RelaySigningKey.verify(message.from, Bytes.sha256(signed), signature)) return null
@@ -425,7 +425,6 @@ class RelayBackend(
             IncomingEnvelope(
                 id = event.id, senderAccountId = sender, senderDeviceId = 1, type = message.type, suite = message.suite,
                 content = message.ct, serverTimestamp = event.createdAt * 1000, clientMessageId = message.id,
-                groupId = message.group.ifEmpty { null },
             ),
             message.at,
         )

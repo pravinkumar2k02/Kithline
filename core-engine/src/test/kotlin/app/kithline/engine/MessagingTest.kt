@@ -233,6 +233,24 @@ class MessagingTest {
     }
 
     @Test
+    fun groupsAlsoWorkThroughAServer() {
+        val (alice, bob) = pair()
+        val carol = world.client("Carol")
+        alice.add(carol)
+        val group = alice.engine.groups.create("Weekend", listOf(bob.id, carol.id)).id
+        alice.flush()
+        bob.sync()
+        carol.sync()
+        carol.engine.messenger.sendText(group, "who is driving?")
+        carol.flush()
+        alice.sync()
+        bob.sync()
+        assertEquals(listOf("who is driving?"), alice.textsIn(group))
+        assertEquals(listOf("who is driving?"), bob.textsIn(group))
+        assertTrue(bob.messages(carol).isEmpty())
+    }
+
+    @Test
     fun resettingKeysWarnsTheContactAndHoldsMessagesUntilAccepted() {
         val (alice, bob) = pair()
         alice.send(bob, "before")

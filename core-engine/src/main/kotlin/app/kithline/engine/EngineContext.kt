@@ -8,12 +8,16 @@ import app.kithline.crypto.SecretStore
 import app.kithline.model.Contact
 import app.kithline.model.Conversation
 import app.kithline.model.ConversationKind
+import app.kithline.model.Group
 import app.kithline.model.LocalAccount
 import app.kithline.model.Message
 import app.kithline.model.MessageStatus
 import app.kithline.model.SystemEvent
 import app.kithline.network.Backend
+import app.kithline.protocol.Protocol
 import kotlinx.coroutines.flow.MutableSharedFlow
+
+private const val GROUPS = "group"
 
 /** Shared state of the engine's parts. */
 class EngineContext(
@@ -76,6 +80,26 @@ class EngineContext(
 
     fun directConversation(peerId: String): Conversation = chats.conversation(peerId)
         ?: Conversation(peerId, ConversationKind.DIRECT, lastActivityAt = clock()).also(chats::saveConversation)
+
+    /** A group's name and members, kept with the keys in the encrypted database. */
+    fun group(id: String): Group? = secrets.get(GROUPS, id)?.let { Protocol.json.decodeFromString(Group.serializer(), it.toString(Charsets.UTF_8)) }
+
+    fun saveGroup(group: Group) = secrets.put(GROUPS, group.id, Protocol.json.encodeToString(Group.serializer(), group).toByteArray())
+
+    fun groups(): List<Group> = secrets.keys(GROUPS).mapNotNull(::group)
+
+    /** [message] moved forward to [status], never back. Delivery starts a disappearing timer. */
+    fun advanced(message: Message, status: MessageStatus): Message {
+        fun rank(value: MessageStatus) = when (value) {
+            MessageStatus.SENT -> 1
+            MessageStatus.DELIVERED -> 2
+            MessageStatus.READ -> 3
+            else -> 0
+        }
+        if (rank(status) <= rank(message.status)) return message
+        val expiresAt = if (message.expiresAt == 0L && message.expiresInSeconds > 0) clock() + message.expiresInSeconds * 1000 else message.expiresAt
+        return message.copy(status = status, expiresAt = expiresAt)
+    }
 
     /** Adds a local notice, such as a security warning, to a conversation. */
     fun notice(conversationId: String, event: SystemEvent, detail: String? = null) {

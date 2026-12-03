@@ -32,6 +32,7 @@ class Inbox(
     private val transfers: Transfers,
     private val calls: CallController,
     private val peerFiles: PeerFiles,
+    private val groups: Groups,
 ) {
     /** Returns once the envelope is dealt with and may be acknowledged. Never throws for bad input. */
     suspend fun process(envelope: IncomingEnvelope) {
@@ -122,19 +123,36 @@ class Inbox(
         if (name != null && name != contact.profileName) ctx.chats.saveContact(contact.copy(profileName = name))
 
         when (val content = plaintext.content) {
-            is Content.Text -> receive(plaintext, peer, content.copy(text = content.text.take(MAX_TEXT_LENGTH)), effects)
+            is Content.GroupUpdate -> {
+                groups.onUpdate(peer, content)
+                // Messages that overtook the news of the group can be shown now.
+                groups.release(content.groupId).forEach { (from, held) -> apply(held, from, effects) }
+                return
+            }
+            is Content.GroupLeave -> {
+                groups.onLeave(peer, content.groupId)
+                return
+            }
+            else -> Unit
+        }
+        if (!groups.admit(sender, plaintext)) return
+        val group = plaintext.group
+        val conversationId = group ?: peer
+
+        when (val content = plaintext.content) {
+            is Content.Text -> receive(plaintext, conversationId, peer, content.copy(text = content.text.take(MAX_TEXT_LENGTH)), effects)
             is Content.File -> {
                 val pointer = content.attachment.copy(
                     fileName = safeFileName(content.attachment.fileName),
                     preview = content.attachment.preview?.let { it.copy(fileName = safeFileName(it.fileName), preview = null) },
                 )
-                receive(plaintext, peer, content.copy(attachment = pointer, caption = content.caption.take(MAX_TEXT_LENGTH)), effects)
+                receive(plaintext, conversationId, peer, content.copy(attachment = pointer, caption = content.caption.take(MAX_TEXT_LENGTH)), effects)
             }
-            is Content.Reaction -> target(peer, content.targetId)?.let { message ->
+            is Content.Reaction -> target(conversationId, content.targetId)?.let { message ->
                 val reactions = if (content.remove) message.reactions - peer else message.reactions + (peer to content.emoji.take(16))
                 ctx.chats.saveMessage(message.copy(reactions = reactions))
             }
-            is Content.Edit -> target(peer, content.targetId)?.let { message ->
+            is Content.Edit -> target(conversationId, content.targetId)?.let { message ->
                 // Only the author may edit, and only text.
                 val body = message.content as? Content.Text
                 if (message.senderId == peer && !message.outgoing && body != null) {
@@ -146,26 +164,30 @@ class Inbox(
                     )
                 }
             }
-            is Content.Delete -> target(peer, content.targetId)?.let { message ->
+            is Content.Delete -> target(conversationId, content.targetId)?.let { message ->
                 if (message.senderId == peer && !message.outgoing) {
                     transfers.removeFiles(message)
                     ctx.chats.saveMessage(message.erased())
                 }
             }
-            is Content.Receipt -> content.ids.take(500).forEach { applyReceipt(peer, it, content.kind) }
-            is Content.Typing -> ctx.emit(EngineEvent.Typing(peer, peer, content.active))
+            is Content.Receipt -> if (group != null) {
+                groups.onReceipt(group, peer, content)
+            } else {
+                content.ids.take(500).forEach { applyReceipt(peer, it, content.kind) }
+            }
+            is Content.Typing -> if (group == null) ctx.emit(EngineEvent.Typing(peer, peer, content.active))
             is Content.TimerChange -> {
-                val conversation = ctx.directConversation(peer)
+                val conversation = ctx.directConversation(conversationId)
                 val seconds = content.seconds.coerceIn(0, 366L * 86_400)
                 if (conversation.disappearingSeconds != seconds) {
                     ctx.chats.saveConversation(conversation.copy(disappearingSeconds = seconds))
-                    ctx.notice(peer, SystemEvent.TIMER_CHANGED, seconds.toString())
+                    ctx.notice(conversationId, SystemEvent.TIMER_CHANGED, seconds.toString())
                 }
             }
-            is Content.Call -> effects.add { calls.onSignal(sender, content.signal) }
+            is Content.Call -> if (group == null) effects.add { calls.onSignal(sender, content.signal) }
             is Content.FileLink -> effects.add { peerFiles.onSignal(sender, content.signal) }
-            // Not accepted from other accounts, or not supported by this version.
-            is Content.SyncSent, is Content.SyncRead, is Content.SenderKey, is Content.GroupUpdate -> Unit
+            // Not accepted from other accounts. Group changes were handled above.
+            is Content.SyncSent, is Content.SyncRead, is Content.GroupUpdate, is Content.GroupLeave -> Unit
             // Its effect, a changed key, was noticed while decrypting.
             Content.Hello -> Unit
         }
@@ -174,15 +196,15 @@ class Inbox(
     private fun target(conversationId: String, messageId: String): Message? =
         ctx.chats.message(conversationId, messageId)?.takeUnless { it.deleted || it.system != null }
 
-    private fun receive(plaintext: Plaintext, peer: String, content: Content, effects: MutableList<suspend () -> Unit>) {
-        if (ctx.chats.message(peer, plaintext.id) != null) return
-        val conversation = ctx.directConversation(peer)
+    private fun receive(plaintext: Plaintext, conversationId: String, peer: String, content: Content, effects: MutableList<suspend () -> Unit>) {
+        if (ctx.chats.message(conversationId, plaintext.id) != null) return
+        val conversation = ctx.directConversation(conversationId)
         val now = ctx.clock()
         val expiresIn = (plaintext.expiresIn ?: 0).coerceIn(0, 366L * 86_400)
         val attachment = (content as? Content.File)?.let { AttachmentState(total = it.attachment.cipherSize) }
         ctx.chats.saveMessage(
             Message(
-                id = plaintext.id, conversationId = peer, senderId = peer, outgoing = false,
+                id = plaintext.id, conversationId = conversationId, senderId = peer, outgoing = false,
                 sentAt = minOf(plaintext.sentAt, now), receivedAt = now, status = MessageStatus.RECEIVED, content = content,
                 expiresInSeconds = expiresIn, attachment = attachment,
             ),
@@ -196,25 +218,16 @@ class Inbox(
                 archived = conversation.archived && conversation.muted,
             ),
         )
-        messenger.control(peer, Content.Receipt(ReceiptKind.DELIVERED, listOf(plaintext.id)))
-        ctx.emit(EngineEvent.MessageArrived(peer, plaintext.id))
-        if (content is Content.File) effects.add { transfers.autoDownload(peer, plaintext.id) }
+        messenger.answer(conversationId, peer, Content.Receipt(ReceiptKind.DELIVERED, listOf(plaintext.id)))
+        ctx.emit(EngineEvent.MessageArrived(conversationId, plaintext.id))
+        if (content is Content.File) effects.add { transfers.autoDownload(conversationId, plaintext.id) }
     }
 
     private fun applyReceipt(peer: String, messageId: String, kind: ReceiptKind) {
         val message = ctx.chats.message(peer, messageId) ?: return
         if (!message.outgoing) return
         val status = if (kind == ReceiptKind.DELIVERED) MessageStatus.DELIVERED else MessageStatus.READ
-        val rank = mapOf(MessageStatus.SENDING to 0, MessageStatus.FAILED to 0, MessageStatus.SENT to 1, MessageStatus.DELIVERED to 2, MessageStatus.READ to 3)
-        var updated = message
-        if ((rank[status] ?: 0) > (rank[message.status] ?: 0)) {
-            val expiresAt = if (message.expiresAt == 0L && message.expiresInSeconds > 0) {
-                ctx.clock() + message.expiresInSeconds * 1000
-            } else {
-                message.expiresAt
-            }
-            updated = updated.copy(status = status, expiresAt = expiresAt)
-        }
+        var updated = ctx.advanced(message, status)
         if (kind == ReceiptKind.VIEWED) updated = updated.copy(viewed = true)
         if (updated != message) ctx.chats.saveMessage(updated)
     }

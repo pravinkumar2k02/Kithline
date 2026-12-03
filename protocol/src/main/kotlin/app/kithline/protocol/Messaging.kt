@@ -17,7 +17,6 @@ data class SendRequest(
     val urgent: Boolean = false,
     val ttlSeconds: Long? = null,
     val envelopes: List<OutgoingEnvelope>,
-    val groupId: String? = null,
 )
 
 @Serializable

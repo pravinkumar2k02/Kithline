@@ -21,6 +21,8 @@ data class Plaintext(
     val profileName: String? = null,
     /** Disappearing-message lifetime in seconds, when the conversation has one. */
     val expiresIn: Long? = null,
+    /** The group this belongs to; null in a one-to-one conversation. */
+    val group: String? = null,
 )
 
 @Serializable
@@ -109,11 +111,6 @@ sealed interface Content {
     @SerialName("syncRead")
     data class SyncRead(val conversationId: String, val ids: List<String>) : Content
 
-    /** Distributes a sender key for one group over the pairwise session. */
-    @Serializable
-    @SerialName("senderKey")
-    data class SenderKey(val groupId: String, val distribution: String) : Content
-
     /** Carries nothing. Sent so that a contact receives this account's current keys. */
     @Serializable
     @SerialName("hello")
@@ -124,9 +121,15 @@ sealed interface Content {
     @SerialName("fileLink")
     data class FileLink(val signal: FileSignal) : Content
 
+    /** The name and members of a group as of [revision]. Honoured only from one of its admins. */
     @Serializable
     @SerialName("group")
     data class GroupUpdate(val groupId: String, val name: String, val members: List<GroupRosterEntry>, val revision: Long) : Content
+
+    /** The sender has left a group. */
+    @Serializable
+    @SerialName("groupLeave")
+    data class GroupLeave(val groupId: String) : Content
 }
 
 @Serializable
@@ -155,7 +158,16 @@ sealed interface FileSignal {
 }
 
 @Serializable
-data class GroupRosterEntry(val accountId: String, val admin: Boolean)
+data class GroupRosterEntry(
+    val accountId: String,
+    val admin: Boolean,
+    /** Without a server, where this member is reached. The account id is derived from it. */
+    val relayKey: String? = null,
+    /** The name the member chose for themselves, for members the reader does not know. */
+    val name: String? = null,
+    /** The revision that added them, which tells a new invitation from an out-of-date list. */
+    val since: Long = 1,
+)
 
 @Serializable
 data class IceCandidateData(val sdpMid: String, val sdpMLineIndex: Int, val candidate: String)

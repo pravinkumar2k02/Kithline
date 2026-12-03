@@ -59,14 +59,15 @@ class KithlineEngine(
 
     private val relay = RelayBackend(secrets, clock, insecureHosts = insecureRelayHosts)
     val session = AccountSession(ctx, apiFactory, { relay }) { revoked() }
-    private val delivery = Delivery(ctx)
+    internal val delivery = Delivery(ctx)
     private var transfersReference: Transfers? = null
     val messenger: Messenger = Messenger(ctx, delivery) { transfersReference?.removeFiles(it) }
     val transfers: Transfers = Transfers(ctx, messenger, scope).also { transfersReference = it }
     val contacts = Contacts(ctx, delivery)
+    val groups = Groups(ctx, delivery)
     val calls = CallController(ctx, delivery, messenger, scope)
     val peerFiles = PeerFiles(ctx, delivery, messenger, scope).also { transfers.peerFiles = it }
-    private val inbox = Inbox(ctx, messenger, transfers, calls, peerFiles)
+    private val inbox = Inbox(ctx, messenger, transfers, calls, peerFiles, groups)
 
     val crypto get() = ctx.crypto
     val chats get() = ctx.chats
