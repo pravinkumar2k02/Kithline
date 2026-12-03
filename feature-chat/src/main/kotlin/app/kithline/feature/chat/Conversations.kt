@@ -58,6 +58,7 @@ import app.kithline.designsystem.shortTime
 import app.kithline.engine.KithlineEngine
 import app.kithline.model.ContactTrust
 import app.kithline.model.Conversation
+import app.kithline.model.ConversationKind
 import app.kithline.model.Message
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -102,8 +103,13 @@ class ConversationsViewModel @Inject constructor(
 
     fun delete(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            engine.chats.messages(id).forEach(engine.transfers::removeFiles)
-            engine.chats.deleteConversation(id)
+            if (engine.groups.get(id) != null) {
+                engine.groups.leave(id)
+                engine.groups.delete(id, engine.transfers::removeFiles)
+            } else {
+                engine.chats.messages(id).forEach(engine.transfers::removeFiles)
+                engine.chats.deleteConversation(id)
+            }
         }
     }
 }
@@ -125,8 +131,10 @@ fun ConversationsScreen(
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
 
     deleting?.let { id ->
+        val group = rows.orEmpty().any { it.conversation.id == id && it.conversation.kind == ConversationKind.GROUP }
         ConfirmDialog(
-            stringResource(R.string.chat_delete_chat), stringResource(R.string.chat_delete_chat_confirm),
+            stringResource(R.string.chat_delete_chat),
+            stringResource(if (group) R.string.chat_delete_group_confirm else R.string.chat_delete_chat_confirm),
             stringResource(R.string.chat_delete_chat), onDismiss = { deleting = null },
         ) { viewModel.delete(id) }
     }

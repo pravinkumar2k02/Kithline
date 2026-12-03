@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
@@ -184,6 +185,7 @@ fun NewChatScreen(
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
     onMyCode: () -> Unit,
+    onNewGroup: () -> Unit,
     incomingCode: String? = null,
     viewModel: NewChatViewModel = hiltViewModel(),
 ) {
@@ -242,6 +244,9 @@ fun NewChatScreen(
                 state.message?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
                 ActionRow(stringResource(R.string.con_scan), leading = { Icon(Icons.Filled.QrCodeScanner, null) }, onClick = scan)
                 ActionRow(stringResource(R.string.con_my_code), leading = { Icon(Icons.Filled.QrCode2, null) }, onClick = onMyCode)
+                if (contacts.any { !it.blocked }) {
+                    ActionRow(stringResource(R.string.con_new_group), leading = { Icon(Icons.Filled.GroupAdd, null) }, onClick = onNewGroup)
+                }
                 if (state.serverless == false) {
                     SectionTitle(stringResource(R.string.con_by_number))
                     SearchField(number, { number = it.take(32) }, stringResource(R.string.con_number_field), stringResource(R.string.con_search), KeyboardType.Phone) {

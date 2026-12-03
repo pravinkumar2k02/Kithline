@@ -33,6 +33,27 @@
     <string name="con_share">Share link</string>
     <string name="con_copy_id">Copy ID</string>
 
+    <string name="con_new_group">New group</string>
+    <string name="con_group_name">Group name</string>
+    <string name="con_group_pick">Choose members. Everyone in the group sees who else is in it.</string>
+    <string name="con_group_create">Create group</string>
+    <string name="con_group_info">Group info</string>
+    <string name="con_group_members">Members (%1$d of %2$d)</string>
+    <string name="con_group_admin">Admin</string>
+    <string name="con_group_you">You</string>
+    <string name="con_group_add">Add members</string>
+    <string name="con_group_add_none">Everyone you know is already in this group.</string>
+    <string name="con_group_options">Options</string>
+    <string name="con_group_make_admin">Make admin</string>
+    <string name="con_group_drop_admin">Remove as admin</string>
+    <string name="con_group_remove">Remove from group</string>
+    <string name="con_group_remove_confirm">%1$s stops receiving messages from this group. What they already received stays on their phone.</string>
+    <string name="con_group_view">View contact</string>
+    <string name="con_group_leave">Leave group</string>
+    <string name="con_group_leave_confirm">You stop receiving messages. If you are the only admin, another member becomes admin.</string>
+    <string name="con_group_delete">Delete group from this device</string>
+    <string name="con_group_how">Each message is encrypted separately for every member. Only members know that the group exists.</string>
+
     <string name="con_details">Contact and security</string>
     <string name="con_rename">Name you see for this contact</string>
     <string name="con_save">Save</string>

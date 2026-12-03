@@ -78,8 +78,12 @@ class EngineContext(
 
     fun contactOrNew(accountId: String): Contact = chats.contact(accountId) ?: Contact(accountId).also(chats::saveContact)
 
-    fun directConversation(peerId: String): Conversation = chats.conversation(peerId)
-        ?: Conversation(peerId, ConversationKind.DIRECT, lastActivityAt = clock()).also(chats::saveConversation)
+    /** The conversation with a contact or a group, created if this device has no row for it. */
+    fun conversationFor(id: String): Conversation = chats.conversation(id) ?: run {
+        val group = group(id)
+        val kind = if (group != null) ConversationKind.GROUP else ConversationKind.DIRECT
+        Conversation(id, kind, title = group?.name, lastActivityAt = clock()).also(chats::saveConversation)
+    }
 
     /** A group's name and members, kept with the keys in the encrypted database. */
     fun group(id: String): Group? = secrets.get(GROUPS, id)?.let { Protocol.json.decodeFromString(Group.serializer(), it.toString(Charsets.UTF_8)) }
@@ -103,7 +107,7 @@ class EngineContext(
 
     /** Adds a local notice, such as a security warning, to a conversation. */
     fun notice(conversationId: String, event: SystemEvent, detail: String? = null) {
-        val conversation = chats.conversation(conversationId) ?: directConversation(conversationId)
+        val conversation = chats.conversation(conversationId) ?: conversationFor(conversationId)
         val now = clock()
         chats.saveMessage(
             Message(

@@ -79,6 +79,7 @@ import app.kithline.designsystem.shortTime
 import app.kithline.model.Contact
 import app.kithline.model.ContactTrust
 import app.kithline.model.Content
+import app.kithline.model.ConversationKind
 import app.kithline.model.Message
 import app.kithline.model.MessageStatus
 import app.kithline.model.SystemEvent
@@ -96,6 +97,7 @@ private val TIMERS = listOf(
 fun ChatScreen(
     onBack: () -> Unit,
     onContact: (String) -> Unit,
+    onGroup: (String) -> Unit,
     onCall: (peerId: String, video: Boolean) -> Unit,
     onOpenMedia: (conversationId: String, messageId: String) -> Unit,
     viewModel: ChatViewModel = hiltViewModel(),
@@ -103,6 +105,18 @@ fun ChatScreen(
     val conversation by viewModel.conversation.collectAsStateWithLifecycle()
     val contactState by viewModel.contact.collectAsStateWithLifecycle()
     val contact = contactState ?: Contact(viewModel.conversationId)
+    val group by viewModel.group.collectAsStateWithLifecycle()
+    val contacts by viewModel.contacts.collectAsStateWithLifecycle()
+    val ownId by viewModel.ownId.collectAsStateWithLifecycle()
+    val isGroup = conversation?.kind == ConversationKind.GROUP
+    val title = if (isGroup) conversation?.title.orEmpty() else contact.name
+    val you = stringResource(R.string.chat_you)
+    val names = remember(contacts) { contacts.associate { it.accountId to it.name } }
+    val nameOf: (String) -> String = { id -> if (id == ownId) you else names[id] ?: Contact(id).shortId }
+    val openDetails = { if (isGroup) onGroup(viewModel.conversationId) else onContact(viewModel.conversationId) }
+    // A member whose key changed holds up their copy of group messages until the user accepts it.
+    val changed = group?.let { g -> contacts.firstOrNull { c -> c.keyChangePending && g.member(c.accountId) != null } }
+    val canWrite = if (isGroup) group?.left == false else !contact.blocked
     val composer by viewModel.composer.collectAsStateWithLifecycle()
     val typing by viewModel.typing.collectAsStateWithLifecycle()
     val presence by viewModel.presence.collectAsStateWithLifecycle()
@@ -148,41 +162,46 @@ fun ChatScreen(
                 },
                 title = {
                     Row(
-                        Modifier.clickable { onContact(viewModel.conversationId) },
+                        Modifier.clickable { openDetails() },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Avatar(contact.name, contact.accountId, 36.dp)
+                        Avatar(title, viewModel.conversationId, 36.dp)
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(contact.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp, modifier = Modifier.weight(1f, fill = false))
-                                if (contact.trust == ContactTrust.VERIFIED) VerifiedMark()
+                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp, modifier = Modifier.weight(1f, fill = false))
+                                if (!isGroup && contact.trust == ContactTrust.VERIFIED) VerifiedMark()
                             }
+                            val members = group?.takeUnless { it.left }?.members?.joinToString { nameOf(it.accountId) }
                             val status = when {
                                 typing -> stringResource(R.string.chat_typing)
                                 presence.online == true -> stringResource(R.string.chat_online)
                                 presence.lastSeenAt != null -> stringResource(R.string.chat_last_seen, shortTime(presence.lastSeenAt!!))
                                 (conversation?.disappearingSeconds ?: 0) > 0 -> stringResource(R.string.chat_timer)
-                                else -> null
+                                else -> members
                             }
-                            if (status != null) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            if (status != null) {
+                                Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 },
                 actions = {
                     var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { onCall(viewModel.conversationId, false) }, enabled = !contact.blocked && !contact.keyChangePending) {
-                        Icon(Icons.Filled.Call, stringResource(R.string.chat_audio_call))
-                    }
-                    IconButton(onClick = { onCall(viewModel.conversationId, true) }, enabled = !contact.blocked && !contact.keyChangePending) {
-                        Icon(Icons.Filled.Videocam, stringResource(R.string.chat_video_call))
+                    if (!isGroup) {
+                        IconButton(onClick = { onCall(viewModel.conversationId, false) }, enabled = !contact.blocked && !contact.keyChangePending) {
+                            Icon(Icons.Filled.Call, stringResource(R.string.chat_audio_call))
+                        }
+                        IconButton(onClick = { onCall(viewModel.conversationId, true) }, enabled = !contact.blocked && !contact.keyChangePending) {
+                            Icon(Icons.Filled.Videocam, stringResource(R.string.chat_video_call))
+                        }
                     }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_info)) }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_info)) }, onClick = {
+                            DropdownMenuItem(text = { Text(stringResource(if (isGroup) R.string.chat_group_info else R.string.chat_info)) }, onClick = {
                                 menu = false
-                                onContact(viewModel.conversationId)
+                                openDetails()
                             })
                             DropdownMenuItem(text = { Text(stringResource(R.string.chat_timer)) }, onClick = {
                                 menu = false
@@ -196,10 +215,15 @@ fun ChatScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (contact.keyChangePending) {
-                Banner(stringResource(R.string.chat_key_banner), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) {
-                    TextButton(onClick = { onContact(viewModel.conversationId) }) { Text(stringResource(R.string.chat_review)) }
+            val review = if (isGroup) changed?.accountId else viewModel.conversationId.takeIf { contact.keyChangePending }
+            if (review != null) {
+                val warning = if (isGroup) stringResource(R.string.chat_key_banner_member, nameOf(review)) else stringResource(R.string.chat_key_banner)
+                Banner(warning, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) {
+                    TextButton(onClick = { onContact(review) }) { Text(stringResource(R.string.chat_review)) }
                 }
+            }
+            if (isGroup && group?.left == true) {
+                Banner(stringResource(R.string.chat_group_left_banner), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (contact.blocked) {
                 Banner(stringResource(R.string.chat_blocked_banner), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -213,7 +237,8 @@ fun ChatScreen(
                             val message = messages[index] ?: return@items
                             MessageRow(
                                 message = message,
-                                contactName = contact.name,
+                                name = { id -> if (!isGroup && id == viewModel.conversationId) title else nameOf(id) },
+                                showSender = isGroup,
                                 preview = previews[message.id],
                                 playback = playback?.takeIf { it.messageId == message.id },
                                 actions = BubbleActions(
@@ -232,7 +257,7 @@ fun ChatScreen(
                     }
                 }
             }
-            ComposerBar(composer, contact, viewModel)
+            ComposerBar(composer, canWrite, { id -> if (!isGroup && id == viewModel.conversationId) title else nameOf(id) }, viewModel)
         }
     }
 
@@ -287,12 +312,18 @@ fun ChatScreen(
         )
     }
     forwarding?.let { message ->
-        val contacts by viewModel.contacts.collectAsStateWithLifecycle()
+        val groups by viewModel.groupChats.collectAsStateWithLifecycle()
         AlertDialog(
             onDismissRequest = { forwarding = null },
             title = { Text(stringResource(R.string.chat_forward_to)) },
             text = {
                 LazyColumn {
+                    items(groups, key = { it.conversation.id }) { target ->
+                        ActionRow(target.title, leading = { Avatar(target.title, target.conversation.id, 32.dp) }) {
+                            forwarding = null
+                            viewModel.forward(message, listOf(target.conversation.id))
+                        }
+                    }
                     items(contacts.filterNot { it.blocked }, key = { it.accountId }) { target ->
                         ActionRow(target.name, leading = { Avatar(target.name, target.accountId, 32.dp) }) {
                             forwarding = null
@@ -326,7 +357,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ComposerBar(composer: Composer, contact: Contact, viewModel: ChatViewModel) {
+private fun ComposerBar(composer: Composer, enabled: Boolean, nameOf: (String) -> String, viewModel: ChatViewModel) {
     var attachMenu by remember { mutableStateOf(false) }
     var viewOnce by rememberSaveable { mutableStateOf(false) }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { viewModel.attach(it, viewOnce) } }
@@ -343,7 +374,7 @@ private fun ComposerBar(composer: Composer, contact: Contact, viewModel: ChatVie
                             if (composer.editing != null) {
                                 stringResource(R.string.chat_editing)
                             } else {
-                                stringResource(R.string.chat_replying, if (context.outgoing) stringResource(R.string.chat_you) else contact.name)
+                                stringResource(R.string.chat_replying, if (context.outgoing) stringResource(R.string.chat_you) else nameOf(context.senderId))
                             },
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                         )
@@ -364,7 +395,7 @@ private fun ComposerBar(composer: Composer, contact: Contact, viewModel: ChatVie
                     }
                 } else {
                     Box {
-                        IconButton(onClick = { attachMenu = true }, enabled = !contact.blocked) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach)) }
+                        IconButton(onClick = { attachMenu = true }, enabled = enabled) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach)) }
                         DropdownMenu(attachMenu, onDismissRequest = { attachMenu = false }) {
                             fun media(once: Boolean) {
                                 attachMenu = false
@@ -381,14 +412,14 @@ private fun ComposerBar(composer: Composer, contact: Contact, viewModel: ChatVie
                     }
                     OutlinedTextField(
                         composer.text, viewModel::textChanged, placeholder = { Text(stringResource(R.string.chat_message_hint)) },
-                        modifier = Modifier.weight(1f), maxLines = 5, enabled = !contact.blocked,
+                        modifier = Modifier.weight(1f), maxLines = 5, enabled = enabled,
                     )
                     if (composer.text.isBlank() && composer.editing == null) {
-                        FilledIconButton(onClick = { gate(listOf(Manifest.permission.RECORD_AUDIO)) { viewModel.startVoice() } }, enabled = !contact.blocked) {
+                        FilledIconButton(onClick = { gate(listOf(Manifest.permission.RECORD_AUDIO)) { viewModel.startVoice() } }, enabled = enabled) {
                             Icon(Icons.Filled.Mic, stringResource(R.string.chat_record))
                         }
                     } else {
-                        FilledIconButton(onClick = viewModel::send, enabled = composer.text.isNotBlank() && !contact.blocked) {
+                        FilledIconButton(onClick = viewModel::send, enabled = composer.text.isNotBlank() && enabled) {
                             Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send))
                         }
                     }

@@ -17,6 +17,8 @@ import app.kithline.engine.FileArea
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.OutgoingAttachment
 import app.kithline.model.Content
+import app.kithline.model.ConversationKind
+import app.kithline.model.Group
 import app.kithline.model.Message
 import app.kithline.model.TransferStatus
 import app.kithline.protocol.PresenceResponse
@@ -27,6 +29,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -34,6 +37,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -67,6 +73,21 @@ class ChatViewModel @Inject constructor(
     val conversation = repository.conversation(conversationId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val contact = repository.contact(conversationId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val contacts = repository.contacts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Set while this conversation is a group. Every change to it also writes a notice, which reloads it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val group: StateFlow<Group?> = repository.conversation(conversationId)
+        .mapLatest { row -> if (row?.kind == ConversationKind.GROUP) engine.groups.get(conversationId) else null }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val mutableOwnId = MutableStateFlow("")
+    val ownId: StateFlow<String> = mutableOwnId.asStateFlow()
+
+    val groupChats = repository.conversations()
+        .map { rows -> rows.filter { it.conversation.kind == ConversationKind.GROUP } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val messages = repository.messages(conversationId).cachedIn(viewModelScope)
 
     private val mutableComposer = MutableStateFlow(Composer())
@@ -104,6 +125,7 @@ class ChatViewModel @Inject constructor(
             val draft = withContext(Dispatchers.IO) { engine.chats.conversation(conversationId)?.draft.orEmpty() }
             mutableComposer.update { if (it.text.isEmpty()) it.copy(text = draft) else it }
         }
+        viewModelScope.launch { mutableOwnId.value = withContext(Dispatchers.IO) { engine.account?.accountId.orEmpty() } }
         viewModelScope.launch {
             engine.events.collect { event ->
                 if (event is EngineEvent.Typing && event.conversationId == conversationId) {
@@ -118,7 +140,9 @@ class ChatViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            while (isActive) {
+            // Online status is something only a server can offer, and only about one person.
+            val askable = withContext(Dispatchers.IO) { !engine.serverless && engine.groups.get(conversationId) == null }
+            while (isActive && askable) {
                 runCatching { withContext(Dispatchers.IO) { engine.api.presence(conversationId) } }
                     .onSuccess { mutablePresence.value = it }
                 delay(30_000)

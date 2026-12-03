@@ -44,7 +44,7 @@ class Contacts(private val ctx: EngineContext, private val delivery: Delivery) {
                 numberVerified = view.numberVerified,
             )
             ctx.chats.saveContact(contact)
-            AddedContact(contact, ctx.directConversation(accountId), null)
+            AddedContact(contact, ctx.conversationFor(accountId), null)
         }
     }
 

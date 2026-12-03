@@ -36,6 +36,7 @@ import app.kithline.engine.CallPhase
 import app.kithline.engine.EngineEvent
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.previewOf
+import app.kithline.model.ConversationKind
 import app.kithline.network.NetworkFailure
 import app.kithline.designsystem.R as DesignR
 import dagger.assisted.Assisted
@@ -265,7 +266,8 @@ class Notifier @Inject constructor(
     private suspend fun post(conversationId: String, text: String?, fallback: Int) {
         if (!allowed()) return
         val detail = preferences.current().notificationDetail
-        val name = engine.chats.contact(conversationId)?.name
+        val conversation = engine.chats.conversation(conversationId)
+        val name = if (conversation?.kind == ConversationKind.GROUP) conversation.title else engine.chats.contact(conversationId)?.name
         val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(DesignR.drawable.ic_kithline_mark)
             .setContentTitle(if (detail == NotificationDetail.HIDDEN) context.getString(R.string.app_name) else name)
@@ -281,7 +283,10 @@ class Notifier @Inject constructor(
         if (foreground.visible.value && foreground.openConversation == conversationId) return@withContext
         if (engine.chats.conversation(conversationId)?.muted == true) return@withContext
         val message = engine.chats.message(conversationId, messageId) ?: return@withContext
-        post(conversationId, previewOf(message.content), R.string.notify_new_message)
+        val preview = previewOf(message.content)
+        // In a group, say who wrote it.
+        val text = if (message.senderId == conversationId) preview else "${engine.chats.contact(message.senderId)?.name.orEmpty()}: $preview"
+        post(conversationId, text, R.string.notify_new_message)
     }
 
     suspend fun missedCall(peerId: String) = kotlinx.coroutines.withContext(Dispatchers.IO) {

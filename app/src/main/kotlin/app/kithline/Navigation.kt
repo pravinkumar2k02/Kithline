@@ -46,6 +46,8 @@ import app.kithline.feature.chat.ConversationsScreen
 import app.kithline.feature.chat.MediaViewerScreen
 import app.kithline.feature.chat.StarredScreen
 import app.kithline.feature.contacts.ContactScreen
+import app.kithline.feature.contacts.GroupScreen
+import app.kithline.feature.contacts.NewGroupScreen
 import app.kithline.feature.contacts.MyCodeScreen
 import app.kithline.feature.contacts.NewChatScreen
 import app.kithline.feature.settings.ConnectionScreen
@@ -67,9 +69,12 @@ private object Routes {
     const val DEVICES = "devices"
     const val SAFETY = "safety"
     const val CONNECTION = "connection"
+    const val GROUP = "group/{id}"
+    const val NEW_GROUP = "newgroup"
 
     fun chat(id: String) = "chat/${Uri.encode(id)}"
     fun contact(id: String) = "contact/${Uri.encode(id)}"
+    fun group(id: String) = "group/${Uri.encode(id)}"
     fun media(id: String, message: String) = "media/${Uri.encode(id)}/${Uri.encode(message)}"
     fun new(code: String?) = if (code == null) "new" else "new?code=${Uri.encode(code)}"
 }
@@ -174,11 +179,18 @@ private fun Graph(navigation: NavHostController, modifier: Modifier) {
             ChatScreen(
                 onBack = back,
                 onContact = { navigation.navigate(Routes.contact(it)) },
+                onGroup = { navigation.navigate(Routes.group(it)) },
                 onCall = call,
                 onOpenMedia = { conversation, message -> navigation.navigate(Routes.media(conversation, message)) },
             )
         }
         composable(Routes.CONTACT, arguments = listOf(id)) { ContactScreen(onBack = back) }
+        composable(Routes.GROUP, arguments = listOf(id)) {
+            GroupScreen(onBack = back, onContact = { navigation.navigate(Routes.contact(it)) }, onDeleted = { navigation.popBackStack(Routes.CHATS, false) })
+        }
+        composable(Routes.NEW_GROUP) {
+            NewGroupScreen(onBack = back, onCreated = { chat -> navigation.navigate(Routes.chat(chat)) { popUpTo(Routes.CHATS) } })
+        }
         composable(
             Routes.NEW,
             arguments = listOf(
@@ -192,6 +204,7 @@ private fun Graph(navigation: NavHostController, modifier: Modifier) {
                 onBack = back,
                 onOpenChat = { chat -> navigation.navigate(Routes.chat(chat)) { popUpTo(Routes.CHATS) } },
                 onMyCode = { navigation.navigate(Routes.MY_CODE) },
+                onNewGroup = { navigation.navigate(Routes.NEW_GROUP) },
                 incomingCode = entry.arguments?.getString("code"),
             )
         }

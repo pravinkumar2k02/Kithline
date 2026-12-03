@@ -82,8 +82,28 @@ class BubbleActions(
     val retry: () -> Unit,
 )
 
+/** What happened to a group. [name] turns an account id into the name to show. */
 @Composable
-fun systemText(message: Message, contactName: String): String {
+private fun groupText(detail: String, name: (String) -> String): String {
+    val kind = detail.substringBefore('|')
+    val value = detail.substringAfter('|', "")
+    return when (kind) {
+        "created" -> stringResource(R.string.chat_group_created)
+        "invited" -> stringResource(R.string.chat_group_invited, name(value))
+        "added" -> stringResource(R.string.chat_group_added, name(value))
+        "removed" -> stringResource(R.string.chat_group_removed, name(value))
+        "left" -> stringResource(R.string.chat_group_left, name(value))
+        "youLeft" -> stringResource(R.string.chat_group_you_left)
+        "youRemoved" -> stringResource(R.string.chat_group_you_removed, name(value))
+        "renamed" -> stringResource(R.string.chat_group_renamed, value)
+        "admin" -> stringResource(R.string.chat_group_admin, name(value))
+        "notAdmin" -> stringResource(R.string.chat_group_not_admin, name(value))
+        else -> stringResource(R.string.chat_sys_group)
+    }
+}
+
+@Composable
+fun systemText(message: Message, name: (String) -> String): String {
     val detail = message.systemDetail.orEmpty()
     return when (message.system) {
         SystemEvent.KEY_CHANGED -> stringResource(R.string.chat_sys_key_changed)
@@ -110,14 +130,23 @@ fun systemText(message: Message, contactName: String): String {
         )
         SystemEvent.RECORDING_STOPPED -> stringResource(R.string.chat_sys_rec_stopped, shortTime(message.sentAt))
         SystemEvent.NEW_DEVICE -> stringResource(R.string.chat_sys_new_device)
-        SystemEvent.GROUP_CHANGED -> stringResource(R.string.chat_sys_group)
+        SystemEvent.GROUP_CHANGED -> groupText(detail, name)
         null -> ""
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageRow(message: Message, contactName: String, preview: File?, playback: Playback?, actions: BubbleActions) {
+fun MessageRow(
+    message: Message,
+    /** Turns an account id into the name to show. */
+    name: (String) -> String,
+    /** In a group each incoming message says who wrote it. */
+    showSender: Boolean,
+    preview: File?,
+    playback: Playback?,
+    actions: BubbleActions,
+) {
     if (message.system != null) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
             Surface(
@@ -125,7 +154,7 @@ fun MessageRow(message: Message, contactName: String, preview: File?, playback: 
                 modifier = Modifier.combinedClickable(onClick = {}, onLongClick = actions.select),
             ) {
                 Text(
-                    systemText(message, contactName), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                    systemText(message, name), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -150,7 +179,10 @@ fun MessageRow(message: Message, contactName: String, preview: File?, playback: 
                 ),
             ) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Body(message, contactName, preview, playback, actions)
+                    if (showSender && !outgoing) {
+                        Text(name(message.senderId), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Body(message, name, preview, playback, actions)
                     Footer(message)
                 }
             }
@@ -164,7 +196,7 @@ fun MessageRow(message: Message, contactName: String, preview: File?, playback: 
 }
 
 @Composable
-private fun Body(message: Message, contactName: String, preview: File?, playback: Playback?, actions: BubbleActions) {
+private fun Body(message: Message, name: (String) -> String, preview: File?, playback: Playback?, actions: BubbleActions) {
     val content = message.content
     if (message.deleted || content == null) {
         Text(stringResource(R.string.chat_deleted), fontStyle = FontStyle.Italic)
@@ -182,7 +214,7 @@ private fun Body(message: Message, contactName: String, preview: File?, playback
             Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).padding(8.dp),
         ) {
             Text(
-                if (reply.authorId == message.conversationId) contactName else stringResource(R.string.chat_you),
+                name(reply.authorId),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
             )
             Text(reply.excerpt, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)

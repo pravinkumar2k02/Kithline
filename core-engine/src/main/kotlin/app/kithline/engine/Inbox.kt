@@ -177,7 +177,7 @@ class Inbox(
             }
             is Content.Typing -> if (group == null) ctx.emit(EngineEvent.Typing(peer, peer, content.active))
             is Content.TimerChange -> {
-                val conversation = ctx.directConversation(conversationId)
+                val conversation = ctx.conversationFor(conversationId)
                 val seconds = content.seconds.coerceIn(0, 366L * 86_400)
                 if (conversation.disappearingSeconds != seconds) {
                     ctx.chats.saveConversation(conversation.copy(disappearingSeconds = seconds))
@@ -198,7 +198,7 @@ class Inbox(
 
     private fun receive(plaintext: Plaintext, conversationId: String, peer: String, content: Content, effects: MutableList<suspend () -> Unit>) {
         if (ctx.chats.message(conversationId, plaintext.id) != null) return
-        val conversation = ctx.directConversation(conversationId)
+        val conversation = ctx.conversationFor(conversationId)
         val now = ctx.clock()
         val expiresIn = (plaintext.expiresIn ?: 0).coerceIn(0, 366L * 86_400)
         val attachment = (content as? Content.File)?.let { AttachmentState(total = it.attachment.cipherSize) }

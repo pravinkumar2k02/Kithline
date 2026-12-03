@@ -63,7 +63,7 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
     /** Creates the local row for a new outgoing message, without sending it yet. */
     internal fun draftOutgoing(conversationId: String, content: Content, id: String = ctx.newId()): Message {
         check(ctx.group(conversationId)?.left != true) { "not a member of this group" }
-        val conversation = ctx.directConversation(conversationId)
+        val conversation = ctx.conversationFor(conversationId)
         val now = ctx.clock()
         val message = Message(
             id = id, conversationId = conversationId, senderId = ctx.account().accountId, outgoing = true, sentAt = now,
@@ -174,7 +174,7 @@ class Messenger(private val ctx: EngineContext, private val delivery: Delivery, 
 
     fun setDisappearingTimer(conversationId: String, seconds: Long) = ctx.atomic {
         require(seconds >= 0)
-        val conversation = ctx.directConversation(conversationId)
+        val conversation = ctx.conversationFor(conversationId)
         if (conversation.disappearingSeconds == seconds) return@atomic
         ctx.chats.saveConversation(conversation.copy(disappearingSeconds = seconds))
         ctx.notice(conversationId, SystemEvent.TIMER_CHANGED, seconds.toString())
