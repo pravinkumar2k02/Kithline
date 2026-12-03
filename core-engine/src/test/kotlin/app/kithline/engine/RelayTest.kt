@@ -89,7 +89,7 @@ class RelayTest {
     private fun relayMessages() = relay.seen().filter { it.kind == MESSAGE_KIND }
 
     @Test
-    fun twoPhonesTalkThroughARelayThatLearnsNeitherSenderNorContent() {
+    fun twoPhonesTalkThroughARelayThatStoresNeitherSenderNorContent() {
         val (alice, bob) = pair()
         assertTrue(alice.engine.serverless)
         assertEquals(ContactTrust.VERIFIED, alice.chats.contact(bob.id)!!.trust)
@@ -116,6 +116,31 @@ class RelayTest {
         assertEquals(messages.size, messages.map { it.pubkey }.toSet().size)
         assertTrue(messages.none { it.pubkey == alice.relayKey() || it.pubkey == bob.relayKey() })
         assertEquals(setOf(alice.relayKey(), bob.relayKey()), messages.mapNotNull { it.tag("p") }.toSet())
+    }
+
+    @Test
+    fun messagesAreNotSentOnTheConnectionThatListensForTheSender() {
+        val (alice, bob) = pair()
+        alice.connect()
+        bob.connect()
+        alice.engine.messenger.sendText(bob.id, "one")
+        // Bob learns where Alice can be reached from her first message.
+        await("first arrives") { bob.texts(alice) == listOf("one") }
+        bob.engine.messenger.sendText(alice.id, "two")
+        await("answer arrives") { alice.texts(bob) == listOf("one", "two") }
+        assertTrue(relayMessages().isNotEmpty())
+        assertTrue(relay.attributable(MESSAGE_KIND).isEmpty())
+    }
+
+    @Test
+    fun aChangedRelayListIsToldTheAccountsKeys() {
+        val alice = client("Alice")
+        TestRelay().use { second ->
+            alice.engine.saveRelaySettings(RelaySettings(relays = listOf(second.url)))
+            assertTrue(second.stored().isEmpty())
+            runBlocking { alice.engine.maintain() }
+            assertEquals(listOf(alice.relayKey()), second.stored().filter { it.kind == BUNDLE_KIND }.map { it.pubkey })
+        }
     }
 
     @Test

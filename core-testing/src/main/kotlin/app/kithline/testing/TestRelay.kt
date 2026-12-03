@@ -35,12 +35,15 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
     private class Peer {
         val outgoing = Channel<String>(Channel.UNLIMITED)
         val subscriptions = ConcurrentHashMap<String, List<NostrFilter>>()
+        val listensFor: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val sent: MutableList<NostrEvent> = java.util.concurrent.CopyOnWriteArrayList()
     }
 
     private val lock = Any()
     private val events = mutableListOf<NostrEvent>()
     private val everything = mutableListOf<NostrEvent>()
     private val peers = ConcurrentHashMap.newKeySet<Peer>()
+    private val allPeers = java.util.concurrent.CopyOnWriteArrayList<Peer>()
 
     /** Set to refuse all new events, as an overloaded or unwilling relay does. */
     @Volatile
@@ -52,6 +55,7 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
             webSocket("/") {
                 val peer = Peer()
                 peers.add(peer)
+                allPeers.add(peer)
                 val writer = launch {
                     for (text in peer.outgoing) send(Frame.Text(text))
                     close()
@@ -76,6 +80,13 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
     /** Every event that was ever accepted, including momentary and replaced ones. */
     fun seen(): List<NostrEvent> = synchronized(lock) { everything.toList() }
 
+    /**
+     * Events of [kind] that arrived on a connection which also listens for somebody's messages, and
+     * so could be attributed to that account from the protocol alone.
+     */
+    fun attributable(kind: Int): List<NostrEvent> =
+        allPeers.filter { it.listensFor.isNotEmpty() }.flatMap { peer -> peer.sent.filter { it.kind == kind } }
+
     /** Stores and forwards an event without any check, as a hostile relay could. */
     fun inject(event: NostrEvent) = accept(event)
 
@@ -98,7 +109,10 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
                     expired(event) -> "invalid: expired"
                     else -> null
                 }
-                if (problem == null) accept(event)
+                if (problem == null) {
+                    peer.sent.add(event)
+                    accept(event)
+                }
                 peer.outgoing.trySend(message(JsonPrimitive("OK"), JsonPrimitive(event.id), JsonPrimitive(problem == null), JsonPrimitive(problem.orEmpty())))
             }
             "REQ" -> {
@@ -113,6 +127,7 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
                     matching.forEach { peer.outgoing.trySend(delivery(id, it)) }
                     peer.outgoing.trySend(message(JsonPrimitive("EOSE"), JsonPrimitive(id)))
                     peer.subscriptions[id] = filters
+                    filters.forEach { filter -> filter.recipients?.let(peer.listensFor::addAll) }
                 }
             }
             "CLOSE" -> peer.subscriptions.remove(frame[1].jsonPrimitive.content)

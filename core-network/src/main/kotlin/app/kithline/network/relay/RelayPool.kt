@@ -77,7 +77,16 @@ class RelayPool(
     /** Plain `ws://` is accepted only for these hosts (this machine, or the emulator's host). */
     private val insecureHosts: Set<String> = setOf("localhost", "127.0.0.1"),
 ) : AutoCloseable {
-    private val links = urls.map { it.trim() }.filter(::acceptable).distinct().map(::Link)
+    private val addresses = urls.map { it.trim() }.filter(::acceptable).distinct()
+
+    /** Connections that identify this account: they listen for its messages and publish its keys. */
+    private val links = addresses.map(::Link)
+
+    /**
+     * Separate connections for sending to others and looking them up, so that a relay is not handed
+     * the pairing on one connection. A relay that records IP addresses can still make it.
+     */
+    private val outbound = addresses.map(::Link)
 
     val size: Int get() = links.size
 
@@ -91,7 +100,7 @@ class RelayPool(
 
     override fun close() {
         closed = true
-        links.forEach { it.drop(IOException("closed")) }
+        (links + outbound).forEach { it.drop(IOException("closed")) }
     }
 
     private inner class Link(val url: String) {
@@ -205,13 +214,17 @@ class RelayPool(
         }.buffer(Channel.UNLIMITED)
     }
 
-    /** Sends to every relay at once and returns as soon as one has accepted. */
-    suspend fun publish(event: NostrEvent) {
-        if (links.isEmpty()) throw NetworkFailure(IOException("no relays configured"))
+    /**
+     * Sends to every relay at once and returns as soon as one has accepted. [asSelf] is for events
+     * signed with the account's own key.
+     */
+    suspend fun publish(event: NostrEvent, asSelf: Boolean = false) {
+        val targets = if (asSelf) links else outbound
+        if (targets.isEmpty()) throw NetworkFailure(IOException("no relays configured"))
         val success = CompletableDeferred<Boolean>()
-        val remaining = AtomicInteger(links.size)
+        val remaining = AtomicInteger(targets.size)
         coroutineScope {
-            val jobs = links.map { link ->
+            val jobs = targets.map { link ->
                 launch {
                     val ok = try {
                         link.publish(event)
@@ -232,13 +245,13 @@ class RelayPool(
 
     /** One-off lookup: stored events matching [filters] from whichever relays answer. */
     suspend fun query(filters: List<NostrFilter>): List<NostrEvent> {
-        if (links.isEmpty()) throw NetworkFailure(IOException("no relays configured"))
+        if (outbound.isEmpty()) throw NetworkFailure(IOException("no relays configured"))
         val found = ConcurrentHashMap<String, NostrEvent>()
         val answered = AtomicInteger()
         val first = CompletableDeferred<Unit>()
         coroutineScope {
-            val remaining = AtomicInteger(links.size)
-            val jobs = links.map { link ->
+            val remaining = AtomicInteger(outbound.size)
+            val jobs = outbound.map { link ->
                 async {
                     try {
                         withTimeoutOrNull(QUERY_TIMEOUT_MS) {

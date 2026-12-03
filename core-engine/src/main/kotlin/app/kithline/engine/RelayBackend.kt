@@ -141,7 +141,8 @@ private class Incoming(val envelope: IncomingEnvelope, val at: Long)
  *
  * Each account has a signing key (its address) and a box key. A message is the libsignal ciphertext,
  * signed by the sender's account key and sealed to the recipient's box key, posted under a throwaway
- * key. A relay therefore sees a recipient, a time and a size, but neither sender nor content.
+ * key. What a relay stores names only the recipient, a time and a size. A relay does see the IP
+ * addresses that connect to it, and could use them to work out who is writing to whom.
  */
 class RelayBackend(
     private val secrets: SecretStore,
@@ -162,8 +163,11 @@ class RelayBackend(
         text(NAMESPACE, SETTINGS)?.let { runCatching { Protocol.json.decodeFromString(RelaySettings.serializer(), it) }.getOrNull() }
             ?: RelaySettings()
 
-    fun saveSettings(settings: RelaySettings) =
+    fun saveSettings(settings: RelaySettings) {
+        // Relays that are new to the list need to be told this account's keys.
+        if (settings.relays != settings().relays) secrets.delete(NAMESPACE, PUBLISHED_AT)
         save(NAMESPACE, SETTINGS, Protocol.json.encodeToString(RelaySettings.serializer(), settings))
+    }
 
     @Synchronized
     private fun relays(): RelayPool {
@@ -261,7 +265,7 @@ class RelayBackend(
         val stamp = maxOf(clock() / 1000, previous + 1)
         secrets.put(NAMESPACE, BUNDLE_STAMP, ByteBuffer.allocate(8).putLong(stamp).array())
         val event = Nostr.sign(signingKey().signer(), stamp, KIND_BUNDLE, listOf(listOf("d", BUNDLE_ID)), content)
-        relays().publish(event)
+        relays().publish(event, asSelf = true)
         secrets.put(NAMESPACE, PUBLISHED_AT, ByteBuffer.allocate(8).putLong(clock()).array())
     }
 
