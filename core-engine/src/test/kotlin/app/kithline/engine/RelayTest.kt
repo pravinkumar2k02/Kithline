@@ -8,6 +8,7 @@ import app.kithline.crypto.RelaySigningKey
 import app.kithline.model.AttachmentKind
 import app.kithline.model.CallSignal
 import app.kithline.model.Content
+import app.kithline.model.ContactCode
 import app.kithline.model.ContactTrust
 import app.kithline.model.HangupReason
 import app.kithline.model.MessageStatus
@@ -73,6 +74,8 @@ class RelayTest {
         val (alice, bob) = pair()
         assertTrue(alice.engine.serverless)
         assertEquals(ContactTrust.VERIFIED, alice.chats.contact(bob.id)!!.trust)
+        // The code carries the name, so the contact is not just a number before they write.
+        assertEquals("Bob", alice.chats.contact(bob.id)!!.name)
 
         val sent = alice.send(bob, "meet at noon MARKER-7f3a")
         assertEquals(MessageStatus.SENT, alice.chats.message(bob.id, sent.id)!!.status)
@@ -110,6 +113,15 @@ class RelayTest {
         await("answer arrives") { alice.texts(bob) == listOf("one", "two") }
         assertTrue(relayMessages().isNotEmpty())
         assertTrue(relay.attributable(MESSAGE_KIND).isEmpty())
+    }
+
+    @Test
+    fun aContactCodeCarriesAnyNameSafely() {
+        val code = ContactCode("0".repeat(26), "a".repeat(64), "b".repeat(64), "Zoë & the <crew> 100%")
+        assertEquals(code, ContactCode.parse(code.toUri()))
+        assertFalse(code.toUri().contains(' '))
+        assertEquals(null, ContactCode.parse(code.copy(name = null).toUri() + "&n=%zz")!!.name)
+        assertEquals("ab", ContactCode.parse(code.copy(name = "a\u202eb").toUri())!!.name)
     }
 
     @Test

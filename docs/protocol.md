@@ -1,8 +1,89 @@
 # Wire protocol (version 1)
 
-All requests are HTTPS, JSON bodies unless noted. DTOs are in the `protocol` module.
+DTOs are in the `protocol` and `core-model` modules.
 
-## Authentication
+## Without a server: public relays
+
+Relays speak Nostr (NIP-01) over `wss`. Each account has:
+
+* a **signing key** (secp256k1, BIP-340). The account id is derived from its public key:
+  the first 16 bytes of SHA-256("kithline/account/v1" ‖ key), encoded as the id.
+* a **box key** (libsignal elliptic-curve key pair) used only to seal envelopes.
+
+### Contact code
+
+`kithline://add?id=<account id>&k=<SHA-256 of an identity key>&p=<signing public key>&n=<name>`
+
+The id must be the one derived from `p`, otherwise the code is refused. `k` verifies the identity key
+when scanned in person. `n` is only a label.
+
+### Published keys
+
+A replaceable event of kind 30078 with `d` = `kithline/bundle/v1`, signed by the account:
+registration id, identity key, box key, signed prekey, signed Kyber prekey, time, and a `revoked`
+flag. Republished when keys rotate, when the relay list changes and at least every 12 hours.
+
+### Messages
+
+For each recipient device:
+
+1. The libsignal ciphertext and routing fields (`from`, `box`, `to`, `type`, `suite`, `id`, `at`)
+   are signed by the sender's account key over a length-prefixed, domain-separated string.
+2. The result is padded to 1 KiB blocks and sealed to the recipient's box key (libsignal HPKE, with
+   the recipient key as context).
+3. It is posted as kind 4944 (stored) or 24944 (momentary), signed by a **new key used once**, with
+   tags `p` = recipient key and, if limited, `expiration`.
+
+The recipient accepts an event only with a valid event signature, a box it can open, a valid inner
+signature from the claimed sender, and an unseen event id. The inner payload is then checked as
+below. Stored events are put in sending order before processing. There is no acknowledgement to the
+relay; what was processed is remembered on the phone.
+
+### Files
+
+Nothing is uploaded. The file stays on the sender's phone as ciphertext. The recipient sends an
+encrypted `want` (attachment id, offset); the sender answers with a WebRTC offer for a data channel;
+answer and candidates follow, all as encrypted messages. Only files in a conversation the requester
+belongs to are served. The recipient verifies the ciphertext hash and resumes from where it stopped.
+
+## Groups
+
+`GroupUpdate { groupId, name, members[{accountId, admin, relayKey, name, since}], revision }` is sent
+pairwise to each member. Rules each device applies:
+
+* A new group is accepted only from a member listed as admin, with the receiver listed.
+* Changes are accepted only from someone who is admin in the list **already held**, with a higher
+  revision (or the same revision and a lower author id).
+* `since` records when a member was added, so that a list written without knowing that someone had
+  left does not bring them back, while a new invitation does.
+* `GroupLeave` removes its sender. If no admin remains, every device promotes the member with the
+  lowest id.
+
+Group messages are ordinary payloads with `group` set, sent once to each member. A message from
+someone not yet known as a member is kept for up to 7 days until the membership arrives. Delivery
+and read marks are shown once every member has reported them. Limit: 32 members.
+
+## Calls
+
+One-to-one: encrypted `offer`, `ringing`, `answer`, `candidates`, `renegotiate`, `hangup`,
+`mediaState` and recording consent messages (see `crypto-design.md`).
+
+Group calls (`GroupCall { callId, signal }` with `group` set): `start`, `join`, `present` (told to a
+newcomer), `leave`, `link` (one-to-one signalling for one pair), and recording request, reply, state
+and revoke. Of two members, the one with the lower account id offers the pair's connection. Limits:
+8 in audio, 4 in video.
+
+## Encrypted payload
+
+`Plaintext { v, id, from, fromDevice, to, sentAt, profileName?, expiresIn?, group?, content }` where
+`content` is one of text, file, reaction, edit, delete, receipt, typing, timer, call signal, file
+link, hello, group update, group leave, group call, or own-device sync (for a later feature).
+
+## With a server
+
+All requests are HTTPS, JSON bodies unless noted.
+
+### Authentication
 
 1. `POST /v1/challenge` returns a single-use nonce valid for five minutes.
 2. `POST /v1/register` or `/v1/login` carries an ECDSA (P-256, SHA-256) signature over a
@@ -11,7 +92,7 @@ All requests are HTTPS, JSON bodies unless noted. DTOs are in the `protocol` mod
 3. The reply holds an opaque 24-hour token. The server stores only its hash. Removing a device
    deletes its tokens, keys and queue at once and closes its socket with code 4401.
 
-## Endpoints
+### Endpoints
 
 | Method and path | Purpose |
 |---|---|
@@ -30,7 +111,7 @@ All requests are HTTPS, JSON bodies unless noted. DTOs are in the `protocol` mod
 | `POST /v1/attachments`, `PUT .../parts/{n}`, `GET .../status`, `POST .../complete`, `GET`/`DELETE .../{id}` | Resumable ciphertext upload; ranged download |
 | `POST /admin/verify-number/{id}` | Operator attestation (admin token) |
 
-## Sending
+### Sending
 
 The request names every device of the destination with its registration id. If the list is wrong the
 server answers `409` with `missing`, `extra` and `stale` devices; the client fetches bundles for
@@ -38,13 +119,7 @@ those and retries. `clientMessageId` makes retries idempotent for seven days. A 
 blocked receives the normal success answer and nothing is stored. Undelivered envelopes expire after
 at most 30 days (call signalling after 60 seconds).
 
-## Encrypted payload
-
-`Plaintext { v, id, from, fromDevice, to, sentAt, profileName?, expiresIn?, content }` where
-`content` is one of text, file, reaction, edit, delete, receipt, typing, timer, call signal,
-own-device sync, sender key or group update. The last three are defined for later features.
-
-## Server address
+### Server address
 
 `kithline://server?u=<https url>&fp=<sha-256 of the certificate>`, shown by the server as text and
 QR code.

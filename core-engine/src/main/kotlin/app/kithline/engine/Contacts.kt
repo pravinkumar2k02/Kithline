@@ -82,14 +82,20 @@ class Contacts(private val ctx: EngineContext, private val delivery: Delivery) {
         return NumberSearch(e164, matches, previous)
     }
 
-    fun myCode(): ContactCode =
-        ContactCode(ctx.account().accountId, Bytes.sha256(ctx.crypto.identityKey()).toHex(), ctx.api.ownRelayKey())
+    fun myCode(): ContactCode = ctx.account().let {
+        ContactCode(it.accountId, Bytes.sha256(ctx.crypto.identityKey()).toHex(), ctx.api.ownRelayKey(), it.displayName)
+    }
 
     /** Adding from a code scanned off the other person's screen verifies their key. */
     suspend fun addFromCode(code: ContactCode, scannedInPerson: Boolean): AddedContact {
         // Without a server, the code itself says where the account can be reached.
         if (ctx.api.serverless) code.relayKey?.let { ctx.api.remember(code.accountId, it) }
-        val added = add(code.accountId)
+        var added = add(code.accountId)
+        val claimed = code.name
+        if (claimed != null && added.contact.profileName == null) {
+            val named = ctx.atomic { ctx.contactOrNew(code.accountId).copy(profileName = claimed).also(ctx.chats::saveContact) }
+            added = AddedContact(named, added.conversation, added.codeMatched)
+        }
         val fingerprint = code.identitySha256 ?: return added
         val matched = ctx.crypto.knownDevices(code.accountId).any { device ->
             ctx.crypto.peerIdentity(PeerAddress(code.accountId, device))?.let { Bytes.sha256(it).toHex() } == fingerprint
