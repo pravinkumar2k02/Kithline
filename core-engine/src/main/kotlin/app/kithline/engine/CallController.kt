@@ -7,6 +7,7 @@ import app.kithline.crypto.CryptoException
 import app.kithline.crypto.PeerAddress
 import app.kithline.model.CallSignal
 import app.kithline.model.Content
+import app.kithline.model.GroupCallSignal
 import app.kithline.model.HangupReason
 import app.kithline.model.IceCandidateData
 import app.kithline.model.SystemEvent
@@ -39,14 +40,21 @@ fun dtlsFingerprint(sdp: String): String? = FINGERPRINT.find(sdp)?.groupValues?.
  * answer, DTLS fingerprints and media secrets are authenticated by both identity keys and invisible
  * to the server.
  */
-class CallController(
+class CallController internal constructor(
     private val ctx: EngineContext,
     private val delivery: Delivery,
     private val messenger: Messenger,
     private val scope: CoroutineScope,
+    /** Set when this carries one connection of a group call, which keeps its own history. */
+    private val link: GroupLink? = null,
 ) {
     @Volatile
     var platform: CallPlatform? = null
+
+    /** Whether a call of another kind is in progress. */
+    internal var elsewhere: () -> Boolean = { false }
+
+    val busy: Boolean get() = mutableState.value?.let { it.phase != CallPhase.ENDED } == true
 
     private val mutableState = MutableStateFlow<CallState?>(null)
     val state: StateFlow<CallState?> = mutableState.asStateFlow()
@@ -104,7 +112,7 @@ class CallController(
 
     suspend fun start(peerId: String, video: Boolean) = mutex.withLock {
         val platform = checkNotNull(platform) { "calls are not available" }
-        check(current() == null) { "a call is already in progress" }
+        check(current() == null && !elsewhere()) { "a call is already in progress" }
         check(ctx.chats.contact(peerId)?.keyChangePending != true) { "accept the contact's new key first" }
         check(ctx.chats.contact(peerId)?.blocked != true) { "contact is blocked" }
         val call = Session(ctx.newId(), peerId)
@@ -262,6 +270,8 @@ class CallController(
     }
 
     private suspend fun onRecordingSignal(call: Session, state: CallState, signal: CallSignal) {
+        // A group call asks everyone at once; its connections never record on their own.
+        if (link != null) return
         val recording = state.recording
         when (signal) {
             is CallSignal.RecordingRequest ->
@@ -354,17 +364,17 @@ class CallController(
         if (!ctx.atomic { ctx.chats.markSeen("call/$peer/${offer.callId}", ctx.clock()) }) return
         val secretOk = runCatching { offer.mediaSecret.fromBase64().size == CallKeys.SECRET_BYTES }.getOrDefault(false)
         if (offer.version < Protocol.MIN_CALL_PROTOCOL_VERSION || !secretOk || dtlsFingerprint(offer.sdp) == null) {
-            ctx.atomic { ctx.notice(peer, SystemEvent.CALL_REJECTED_INSECURE) }
+            note(peer, SystemEvent.CALL_REJECTED_INSECURE)
             sendLater(peer, CallSignal.Hangup(offer.callId, HangupReason.SECURITY))
             return
         }
         val age = ctx.clock() - offer.createdAt
         if (age > OFFER_LIFETIME_MS || age < -CLOCK_SKEW_MS || platform == null) {
-            ctx.atomic { ctx.notice(peer, SystemEvent.CALL_MISSED, if (offer.video) "video" else "audio") }
+            note(peer, SystemEvent.CALL_MISSED, if (offer.video) "video" else "audio")
             return
         }
-        if (current() != null) {
-            ctx.atomic { ctx.notice(peer, SystemEvent.CALL_MISSED, if (offer.video) "video" else "audio") }
+        if (current() != null || elsewhere()) {
+            note(peer, SystemEvent.CALL_MISSED, if (offer.video) "video" else "audio")
             sendLater(peer, CallSignal.Hangup(offer.callId, HangupReason.BUSY))
             return
         }
@@ -546,6 +556,11 @@ class CallController(
         }
     }
 
+    /** Adds a line to the history of a one-to-one conversation. */
+    private fun note(peerId: String, event: SystemEvent, detail: String? = null) {
+        if (link == null) ctx.atomic { ctx.notice(peerId, event, detail) }
+    }
+
     // The exception text is left out: media errors can quote parts of a session description.
     private fun describe(step: String, error: Exception) = "$step: ${error.javaClass.simpleName}"
 
@@ -556,7 +571,7 @@ class CallController(
         (state.recording as? RecordingStatus.Active)?.let { stopRecording(call, it, "callEnd") }
         runCatching { call.media?.close() }
         val kind = if (state.video) "video" else "audio"
-        ctx.atomic {
+        if (link == null) ctx.atomic {
             when {
                 reason == HangupReason.SECURITY -> ctx.notice(call.peerId, SystemEvent.CALL_REJECTED_INSECURE)
                 !state.outgoing && state.phase == CallPhase.INCOMING && reason != HangupReason.DECLINED ->
@@ -578,7 +593,9 @@ class CallController(
 
     private suspend fun send(peerId: String, signal: CallSignal) {
         val id = ctx.newId()
-        delivery.deliver(peerId, messenger.plaintext(peerId, Content.Call(signal), id), urgent = true, ttlSeconds = SIGNAL_TTL_SECONDS, clientMessageId = id)
+        val content = if (link == null) Content.Call(signal) else Content.GroupCall(link.callId, GroupCallSignal.Link(signal))
+        val plaintext = messenger.plaintext(peerId, content, id, group = link?.groupId)
+        delivery.deliver(peerId, plaintext, urgent = true, ttlSeconds = SIGNAL_TTL_SECONDS, clientMessageId = id)
     }
 
     /** Sends without blocking the state machine, keeping the order in which signals were produced. */

@@ -66,8 +66,9 @@ class KithlineEngine(
     val contacts = Contacts(ctx, delivery)
     val groups = Groups(ctx, delivery)
     val calls = CallController(ctx, delivery, messenger, scope)
+    val groupCalls = GroupCalls(ctx, delivery, messenger, scope, calls)
     val peerFiles = PeerFiles(ctx, delivery, messenger, scope).also { transfers.peerFiles = it }
-    private val inbox = Inbox(ctx, messenger, transfers, calls, peerFiles, groups)
+    private val inbox = Inbox(ctx, messenger, transfers, calls, groupCalls, peerFiles, groups)
 
     val crypto get() = ctx.crypto
     val chats get() = ctx.chats
@@ -94,6 +95,7 @@ class KithlineEngine(
 
     init {
         ctx.attach = session::attach
+        calls.elsewhere = { groupCalls.busy }
     }
 
     val account: LocalAccount? get() = ctx.chats.account()

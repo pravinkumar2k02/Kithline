@@ -126,6 +126,11 @@ sealed interface Content {
     @SerialName("group")
     data class GroupUpdate(val groupId: String, val name: String, val members: List<GroupRosterEntry>, val revision: Long) : Content
 
+    /** Signalling of a call between the members of a group; [Plaintext.group] names the group. */
+    @Serializable
+    @SerialName("groupCall")
+    data class GroupCall(val callId: String, val signal: GroupCallSignal) : Content
+
     /** The sender has left a group. */
     @Serializable
     @SerialName("groupLeave")
@@ -173,6 +178,49 @@ data class GroupRosterEntry(
 data class IceCandidateData(val sdpMid: String, val sdpMLineIndex: Int, val candidate: String)
 
 enum class HangupReason { HANGUP, DECLINED, CANCELLED, TIMEOUT, BUSY, FAILED, SECURITY }
+
+/** What members of a group tell each other about a call. Each pair then sets up its own connection. */
+@Serializable
+sealed interface GroupCallSignal {
+    @Serializable
+    @SerialName("start")
+    data class Start(val version: Int, val video: Boolean, val createdAt: Long) : GroupCallSignal
+
+    /** The sender has joined. */
+    @Serializable
+    @SerialName("join")
+    data object Join : GroupCallSignal
+
+    /** The sender is already in the call, told to someone who has just joined. */
+    @Serializable
+    @SerialName("present")
+    data object Present : GroupCallSignal
+
+    @Serializable
+    @SerialName("leave")
+    data object Leave : GroupCallSignal
+
+    /** Signalling of the connection between the sender and the recipient. */
+    @Serializable
+    @SerialName("link")
+    data class Link(val signal: CallSignal) : GroupCallSignal
+
+    @Serializable
+    @SerialName("recordRequest")
+    data class RecordingRequest(val recordingId: String) : GroupCallSignal
+
+    @Serializable
+    @SerialName("recordReply")
+    data class RecordingReply(val recordingId: String, val accepted: Boolean) : GroupCallSignal
+
+    @Serializable
+    @SerialName("recordState")
+    data class RecordingState(val recordingId: String, val active: Boolean) : GroupCallSignal
+
+    @Serializable
+    @SerialName("recordRevoke")
+    data class RecordingRevoke(val recordingId: String) : GroupCallSignal
+}
 
 /** Call signalling. Because it is encrypted by the messaging session, it is bound to both identities. */
 @Serializable

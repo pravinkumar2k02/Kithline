@@ -31,6 +31,7 @@ class Inbox(
     private val messenger: Messenger,
     private val transfers: Transfers,
     private val calls: CallController,
+    private val groupCalls: GroupCalls,
     private val peerFiles: PeerFiles,
     private val groups: Groups,
 ) {
@@ -133,6 +134,11 @@ class Inbox(
                 groups.onLeave(peer, content.groupId)
                 return
             }
+            is Content.GroupCall -> {
+                // Never held for later: a call that cannot be placed now is over by then.
+                plaintext.group?.let { group -> effects.add { groupCalls.onSignal(sender, group, content) } }
+                return
+            }
             else -> Unit
         }
         if (!groups.admit(sender, plaintext)) return
@@ -187,7 +193,7 @@ class Inbox(
             is Content.Call -> if (group == null) effects.add { calls.onSignal(sender, content.signal) }
             is Content.FileLink -> effects.add { peerFiles.onSignal(sender, content.signal) }
             // Not accepted from other accounts. Group changes were handled above.
-            is Content.SyncSent, is Content.SyncRead, is Content.GroupUpdate, is Content.GroupLeave -> Unit
+            is Content.SyncSent, is Content.SyncRead, is Content.GroupUpdate, is Content.GroupLeave, is Content.GroupCall -> Unit
             // Its effect, a changed key, was noticed while decrypting.
             Content.Hello -> Unit
         }

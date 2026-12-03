@@ -26,13 +26,16 @@ interface CallMedia {
 }
 
 /**
- * Proof that every participant has agreed to recording. Only the call controller can make one, so
- * no recorder can be started without the consent exchange having completed.
+ * Proof that every participant has agreed to recording. Only the call controllers can make one, so
+ * no recorder can be started without the consent exchange having completed. [peerId] is the contact,
+ * or the group, whose conversation the recording belongs to.
  */
 class RecordingGrant internal constructor(val callId: String, val recordingId: String, val peerId: String)
 
 interface CallPlatform {
     fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia
+    /** Media for one connection of a group call. All of them send the same microphone and camera. */
+    fun createGroupMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia
     fun startRecording(grant: RecordingGrant)
     fun stopRecording()
     /** An audible announcement that recording has started or ended. */

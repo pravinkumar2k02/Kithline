@@ -82,8 +82,14 @@ class FakeCallPlatform(private val fingerprint: String) : CallPlatform {
     @Volatile var recording = false
     val announcements = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
 
+    /** One for every connection of a group call. */
+    val groupMedia = java.util.concurrent.CopyOnWriteArrayList<FakeCallMedia>()
+
     override fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) =
         FakeCallMedia(listener, video, fingerprint).also { media = it }
+
+    override fun createGroupMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) =
+        FakeCallMedia(listener, video, fingerprint).also(groupMedia::add)
 
     override fun startRecording(grant: RecordingGrant) {
         recordings.add(grant)

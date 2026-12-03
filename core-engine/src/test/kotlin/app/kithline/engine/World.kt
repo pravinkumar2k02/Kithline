@@ -73,6 +73,7 @@ class Client(val name: String, val root: File) : AutoCloseable {
 
     init {
         engine.calls.platform = calls
+        engine.groupCalls.platform = calls
     }
 
     val id: String get() = engine.account!!.accountId
