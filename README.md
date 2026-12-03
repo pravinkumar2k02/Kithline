@@ -1,8 +1,8 @@
 # Kithline
 
-Private messaging, file sharing and calls for Android, through a server you run yourself. Messages,
-files and call media are end-to-end encrypted with Signal's libsignal (post-quantum PQXDH and the
-Triple Ratchet). Free software under the GNU AGPL v3.
+Private messaging, file sharing and calls between Android phones, with **no server of your own**.
+Messages, files and call media are end-to-end encrypted with Signal's libsignal (post-quantum PQXDH
+and the Triple Ratchet). Free software under the GNU AGPL v3.
 
 > **Early pre-release. Not audited.** No independent cryptographic review or security audit has been
 > done. Do not rely on it where a failure would put someone at risk. See
@@ -10,33 +10,43 @@ Triple Ratchet). Free software under the GNU AGPL v3.
 
 ## What it does
 
-* One-to-one encrypted chat: text, replies, reactions, edits, delete for everyone, forwarding,
-  read and delivery receipts, typing, disappearing messages, view-once media, search, starred,
+* One-to-one and group chat (up to 32): text, replies, reactions, edits, delete for everyone,
+  forwarding, read and delivery receipts, disappearing messages, view-once media, search, starred,
   pinned and archived chats.
-* Encrypted photos, videos, documents and voice notes, with resumable upload and download.
-* Audio and video calls over WebRTC with an extra layer of frame encryption, screen sharing, and a
-  security code to compare.
-* Call recording only after the other person agrees, with a permanent indicator and a spoken notice.
-* Find people by Kithline ID, QR code or phone number (shown as unverified unless the server
-  operator vouches for it). Safety numbers and key-change warnings.
-* App lock, screenshot protection, blocking, reporting, device revocation, account export and
-  deletion.
+* Encrypted photos, videos, documents and voice notes, sent straight from phone to phone.
+* Voice and video calls, one-to-one or in a group (8 in audio, 4 in video), phone to phone, with a
+  security code to compare. Screen sharing in one-to-one video calls.
+* Call recording only after everyone agrees, with a permanent indicator and a spoken notice.
+* Add people by QR code or link. Safety numbers and key-change warnings.
+* App lock, screenshot protection, blocking.
 
-Group chats and group calls, linked second devices, backups, status updates and push notifications
-through Google are **not** included.
+Linked second devices, backups, status updates and push notifications through Google are **not**
+included.
+
+## How it works without a server
+
+Free public relays (Nostr) carry encrypted messages and call setup, and hold messages while the
+other phone is offline. Calls and files go directly between the phones over mobile data or Wi-Fi.
+Relays cannot read anything, but they can see IP addresses, timing and sizes.
 
 ## Try it
 
-1. **Run the server** on a computer with Java 17 or newer: unzip `kithline-server-<version>.zip` from
-   the release and run `kithline-server/bin/kithline-server` (`kithline-server\bin\kithline-server.bat`
-   on Windows, from a normal, non-administrator prompt). It prints a QR code and
-   `kithline://server?...` lines. Allow port 8443 through the firewall.
-2. **Install the app** from the release (the `arm64-v8a` APK fits nearly all phones; `universal`
-   fits any). Android 8 or newer.
-3. In the app, scan the server's QR code, choose a name, and add each other by QR code or ID.
+1. Install the APK on both phones (`arm64-v8a` fits nearly all; `universal` fits any). Android 8 or
+   newer.
+2. On each: **Get started**, choose a name.
+3. Add each other: one shows **My QR code**, the other scans it (or send the link).
+4. Keep **Stay connected in the background** on (the default), and if messages arrive late, allow
+   Kithline unrestricted battery use.
 
-Phones must be able to reach the server, for example on the same Wi-Fi or hotspot. Calls between
-networks also need a TURN relay; see [deployment](docs/deployment.md).
+Some mobile and office networks block direct connections. If calls or files fail, sign up with a
+TURN provider (several have a free tier) and enter its details under **Settings > Connection**.
+
+### With your own server (optional)
+
+Unzip `kithline-server-<version>.zip` on a computer with Java 17 or newer, run
+`kithline-server/bin/kithline-server`, and choose **I run my own Kithline server** in the app. This
+adds finding people by phone number, online status and account export. See
+[deployment](docs/deployment.md).
 
 ## Build
 
@@ -48,6 +58,11 @@ cp local.properties.example local.properties   # set sdk.dir
 ./gradlew :app:assembleDebug                    # APKs
 ./gradlew :server:distZip                       # server package
 ```
+
+To try the app on emulators without touching public relays: run `./gradlew
+:core-testing:testRelayClasspath`, start `java -cp <that output>
+app.kithline.testing.TestRelayMainKt 7447`, install the `debug` or `minifiedTest` build and set the
+relay to `ws://10.0.2.2:7447/`. `scripts/dev-turn` is a call relay for the same purpose.
 
 ## Documentation
 

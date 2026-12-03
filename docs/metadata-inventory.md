@@ -1,5 +1,20 @@
 # Metadata inventory
 
+## Without a server
+
+| Who | Can see |
+|---|---|
+| Public relay | IP addresses that connect; for each stored event its recipient's key, time, size and expiry; which account keys publish and fetch public keys; which account listens for its messages. Messages are posted under one-time keys on separate connections, but a relay that records IP addresses can still work out **who writes to whom**. |
+| Anyone who asks a relay | The published public keys of an account whose relay key they know, and when they changed |
+| STUN servers (Google and Cloudflare by default) | IP addresses and times when a call or direct file transfer starts |
+| TURN relay the user adds | IP addresses, times and volume of calls and files that go through it |
+| The other person | Your IP address during a call or file transfer, unless **Always relay calls** is on |
+| Group members | The group's name and every member's account id, relay key and chosen name |
+
+How long relays keep events is up to each relay.
+
+## With a server
+
 What a server operator can see or the server stores.
 
 | Data | Where | Kept |

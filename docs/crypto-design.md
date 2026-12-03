@@ -7,7 +7,8 @@ composition itself has **not** been independently reviewed.
 
 | Use | Library |
 |---|---|
-| Sessions, ratchet, sender keys, safety numbers | Signal's libsignal 0.86.5 |
+| Sessions, ratchet, sealing (HPKE), safety numbers | Signal's libsignal 0.86.5 |
+| Relay event and account signatures (BIP-340 Schnorr) | secp256k1-kmp 0.24.0 (libsecp256k1) |
 | File and recording encryption, HKDF | Google Tink 1.24.0 |
 | Local database | SQLCipher 4 (`sqlcipher-android`) |
 | Media transport and frame encryption | WebRTC (`io.github.webrtc-sdk:android`) |
@@ -41,7 +42,8 @@ composition itself has **not** been independently reviewed.
 | Authentication of identities, prekey signatures, safety numbers | **No.** Classical elliptic-curve signatures. ML-DSA is not used. An attacker with a quantum computer *at the time of the conversation* could impersonate. |
 | Attachment contents | The per-file AES-256 key travels inside the session, so it inherits the rows above. |
 | Call media frames | The call secrets travel inside the session, so they inherit the rows above. DTLS-SRTP underneath is classical. |
-| Group sender keys (in `core-crypto`, not exposed in the app) | Distribution inherits the pairwise sessions; sender-key signatures are classical. |
+| Group messages and group calls | Sent over the pairwise sessions, so they inherit the rows above. |
+| Relay sealing (HPKE, X25519) and relay signatures | **No.** They protect routing details and sender identity, not content. |
 | TLS between app and server | No. It protects metadata and tokens, not message content. |
 | Device login (ECDSA P-256) | No. |
 | Data at rest (SQLCipher, Keystore AES) | Symmetric, 256-bit. |
@@ -55,6 +57,22 @@ composition itself has **not** been independently reviewed.
 * Safety numbers are libsignal's numeric and scannable fingerprints, one per remote device.
 * A contact QR code carries the account id and the SHA-256 of an identity key. Scanned from the
   other person's screen it verifies; received as a link it only helps to find them.
+
+## Without a server
+
+* The account id is derived from a secp256k1 key; contacts accept a published key bundle only if it
+  is signed by that key.
+* Each message is signed by the sender's account key, padded to 1 KiB, sealed to the recipient's box
+  key and posted under a one-time key (see `protocol.md`). Content protection is the libsignal
+  session inside; the outer layer hides and authenticates routing.
+* No one-time prekeys exist without a server. Sessions start from the signed elliptic-curve prekey
+  and the signed last-resort Kyber prekey, which are rotated weekly.
+* A key reset is announced to contacts in a new session, so that they see the change warning.
+
+## Groups
+
+Group messages are encrypted once per member over the pairwise sessions; there are no sender keys in
+use. `core-crypto` still contains and tests sender-key functions for a possible server fan-out.
 
 ## Files
 

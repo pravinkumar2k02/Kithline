@@ -45,6 +45,14 @@ fun cleanGroupName(name: String): String =
  */
 class Groups(private val ctx: EngineContext, private val delivery: Delivery) {
 
+    /** Told once a change to a group's members has been stored. */
+    internal var onChange: (groupId: String) -> Unit = {}
+
+    private fun save(group: Group) {
+        ctx.saveGroup(group)
+        ctx.afterCommit { onChange(group.id) }
+    }
+
     fun get(groupId: String): Group? = ctx.group(groupId)
 
     fun all(): List<Group> = ctx.groups()
@@ -113,7 +121,7 @@ class Groups(private val ctx: EngineContext, private val delivery: Delivery) {
             val others = group.members.map { it.accountId }.filterNot { it == me() }
             dropQueuedFor(group.id, emptySet())
             others.forEach { send(it, Content.GroupLeave(group.id)) }
-            ctx.saveGroup(
+            save(
                 group.copy(
                     members = group.members.filterNot { it.accountId == me() },
                     departed = group.departed + (me() to group.revision),
@@ -173,7 +181,7 @@ class Groups(private val ctx: EngineContext, private val delivery: Delivery) {
     }
 
     private fun store(group: Group) {
-        ctx.saveGroup(group)
+        save(group)
         val existing = ctx.chats.conversation(group.id)
             ?: Conversation(group.id, ConversationKind.GROUP, lastActivityAt = ctx.clock())
         ctx.chats.saveConversation(existing.copy(title = group.name))
@@ -265,7 +273,7 @@ class Groups(private val ctx: EngineContext, private val delivery: Delivery) {
             members = members.map { if (it.accountId == heir) it.copy(admin = true) else it }
         }
         val next = group.copy(members = members, departed = group.departed + (sender to group.revision))
-        ctx.saveGroup(next)
+        save(next)
         dropQueuedFor(groupId, members.map { it.accountId }.toSet())
         ctx.notice(groupId, SystemEvent.GROUP_CHANGED, "left|$sender")
     }

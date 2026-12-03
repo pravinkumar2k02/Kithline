@@ -96,6 +96,7 @@ class KithlineEngine(
     init {
         ctx.attach = session::attach
         calls.elsewhere = { groupCalls.busy }
+        groups.onChange = { groupId -> scope.launch { groupCalls.groupChanged(groupId) } }
     }
 
     val account: LocalAccount? get() = ctx.chats.account()

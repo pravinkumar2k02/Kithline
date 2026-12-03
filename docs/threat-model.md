@@ -4,8 +4,8 @@
 graph, phone numbers, account control.
 
 **Trusted:** the user's unlocked, uncompromised device; the Android Keystore; the cryptographic
-libraries. **Not trusted:** the server and its database, file storage, TURN relays, networks, other
-users.
+libraries. **Not trusted:** public relays, any server and its database, file storage, TURN relays,
+networks, other users.
 
 ## STRIDE summary
 
@@ -19,6 +19,27 @@ users.
 | Elevation of privilege | Using another account's device or upload | Tokens bound to a device; uploads writable only by owner; admin token separate | Server operator is all-powerful over availability and metadata |
 
 ## Specific scenarios
+
+**Malicious relay (no server).** Cannot read, forge, alter or re-address messages: events need valid
+signatures, the inner message is sealed to the recipient and signed by the sender's account key,
+which the account id is derived from, and the payload repeats the routing. Replays are refused. It
+can withhold, delay or drop messages (several relays are used), and see the metadata in the
+inventory. It cannot substitute another account's published keys, which are signed by the account
+key. Without a server there are no one-time prekeys, so a new session relies on the signed prekeys;
+compromise of those before the first reply could expose a first message.
+
+**Contact code replaced on the way.** A link sent through a third party can be swapped for the
+attacker's own. The app then shows a different account id; scanning in person or comparing safety
+numbers detects it.
+
+**Malicious group member.** Can read everything sent to the group and keep it. Cannot speak as
+another member, since each message arrives on that member's own session. Cannot change the group
+unless admin. A removed member receives nothing sent afterwards. An admin can add anyone, which
+every member sees noted in the chat; there is no consent step before being added, and blocking
+stops a person's messages and invitations.
+
+**Group call.** No media server exists; every pair connects directly with its own key. A member
+claiming to record without everyone's consent makes honest apps leave the call.
 
 **Malicious server.** Cannot read content or forge messages in an established session. Can see
 metadata, withhold traffic, and substitute keys when two people first meet; the substitution is
@@ -34,8 +55,7 @@ numbers have little entropy.
 **Rogue TURN relay.** Sees addresses, timing and volume. Media is DTLS-SRTP plus frame encryption.
 Credentials expire and carry no account id.
 
-**Rogue SFU.** Not applicable: group calls are not implemented. An SFU must only ever forward frames
-already encrypted end to end, with keys rotated when participants change.
+**Rogue SFU.** Not applicable: group calls are a mesh with no media server.
 
 **Man in the middle on the network.** TLS with certificate pinning (or public CAs). A mismatch fails
 closed.
@@ -55,8 +75,6 @@ many addresses can still probe numbers; turning discovery off removes an account
 
 **Replay and downgrade.** Covered by ratchet counters, remembered handshakes and message ids, a
 minimum suite and session version, a required post-quantum ratchet, and call offer checks.
-
-**Malicious group member.** Groups are not implemented.
 
 **Backup compromise.** There are no backups. Android system backup and device transfer are disabled.
 

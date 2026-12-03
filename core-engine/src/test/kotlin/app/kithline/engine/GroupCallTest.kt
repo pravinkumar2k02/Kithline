@@ -178,6 +178,21 @@ class GroupCallTest {
     }
 
     @Test
+    fun someoneRemovedFromTheGroupIsCutOffItsCall() {
+        val t = trio()
+        t.ring()
+        t.bob.join()
+        t.carol.join()
+        linkUp(t.alice, t.bob, t.carol)
+        t.alice.engine.groups.remove(t.group, t.carol.id)
+        await("cut off") {
+            t.carol.call?.phase == GroupCallPhase.ENDED && t.alice.call?.participants?.size == 1 && t.bob.call?.participants?.size == 1
+        }
+        await("connections closed") { t.carol.media().isEmpty() && t.alice.media().size == 1 && t.bob.media().size == 1 }
+        assertEquals(GroupCallPhase.ACTIVE, t.bob.call!!.phase)
+    }
+
+    @Test
     fun someoneOutsideTheGroupCannotRingIt() {
         val t = trio()
         val mallory = world.client("Mallory")

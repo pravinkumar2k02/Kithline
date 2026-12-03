@@ -186,6 +186,18 @@ class GroupCalls internal constructor(
         Unit
     }
 
+    /** The group's members changed: whoever is no longer one is no longer in its call either. */
+    internal suspend fun groupChanged(groupId: String) = mutex.withLock {
+        val (active, _) = current() ?: return@withLock
+        if (active.groupId != groupId) return@withLock
+        val group = ctx.group(groupId)
+        if (group == null || group.left) {
+            finish(active, HangupReason.HANGUP, tellOthers = true)
+        } else {
+            active.present.filter { group.member(it) == null }.forEach { departed(active, it) }
+        }
+    }
+
     // --- Recording, only with everyone's consent ---
 
     suspend fun requestRecording(lawNoticeAccepted: Boolean) = mutex.withLock {

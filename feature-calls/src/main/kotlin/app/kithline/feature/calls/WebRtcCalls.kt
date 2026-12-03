@@ -64,6 +64,8 @@ private data class CaptureProfile(val width: Int, val height: Int, val fps: Int,
 private val HIGH = CaptureProfile(1280, 720, 30, 2_500_000)
 private val SAVING = CaptureProfile(640, 480, 24, 600_000)
 private const val GROUP_BITRATE = 500_000
+// In a group call every phone encodes a copy for each of the others, so the picture is kept small.
+private val GROUP = CaptureProfile(640, 360, 20, GROUP_BITRATE)
 
 internal suspend fun createDescription(call: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
     call(
@@ -143,7 +145,7 @@ class WebRtcCalls @Inject constructor(
     override fun createGroupMedia(peerId: String, video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia {
         groupMedia.value[peerId]?.close()
         return guarded {
-            val sources = shared ?: LocalSources(video).also {
+            val sources = shared ?: LocalSources(video, forGroup = true).also {
                 shared = it
                 sharedVideoState.value = it.video.value
             }
@@ -194,8 +196,8 @@ class WebRtcCalls @Inject constructor(
     }
 
     /** This phone's microphone and, in a video call, camera. */
-    inner class LocalSources(withVideo: Boolean) {
-        private val profile = captureProfile()
+    inner class LocalSources(withVideo: Boolean, forGroup: Boolean = false) {
+        private val profile = if (forGroup) GROUP else captureProfile()
         val maxBitrate: Int get() = profile.maxBitrate
         val audioSource: AudioSource
         val audioTrack: AudioTrack

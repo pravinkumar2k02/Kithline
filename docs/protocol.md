@@ -70,8 +70,9 @@ One-to-one: encrypted `offer`, `ringing`, `answer`, `candidates`, `renegotiate`,
 
 Group calls (`GroupCall { callId, signal }` with `group` set): `start`, `join`, `present` (told to a
 newcomer), `leave`, `link` (one-to-one signalling for one pair), and recording request, reply, state
-and revoke. Of two members, the one with the lower account id offers the pair's connection. Limits:
-8 in audio, 4 in video.
+and revoke. Of two members, the one with the lower account id offers the pair's connection. Someone
+removed from the group, or who leaves it, is cut off its call by every device that learns of it.
+Limits: 8 in audio, 4 in video.
 
 ## Encrypted payload
 
