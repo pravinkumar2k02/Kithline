@@ -463,7 +463,7 @@ class GroupCalls internal constructor(
     private fun open(active: Call, peer: String): Link? {
         val media = platform ?: return null
         val controller = CallController(ctx, delivery, messenger, scope, GroupLink(active.groupId, active.id))
-        controller.platform = LinkPlatform(media)
+        controller.platform = LinkPlatform(media, peer)
         val link = Link(controller)
         active.links[peer] = link
         link.watcher = scope.launch {
@@ -588,9 +588,12 @@ class GroupCalls internal constructor(
     }
 
     /** Media for one connection of a group call; recording belongs to the group call, not to it. */
-    private class LinkPlatform(private val platform: CallPlatform) : CallPlatform {
-        override fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) = platform.createGroupMedia(video, ice, listener)
-        override fun createGroupMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) = platform.createGroupMedia(video, ice, listener)
+    private class LinkPlatform(private val platform: CallPlatform, private val peer: String) : CallPlatform {
+        override fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) =
+            platform.createGroupMedia(peer, video, ice, listener)
+
+        override fun createGroupMedia(peerId: String, video: Boolean, ice: IceConfig, listener: CallMediaListener) =
+            platform.createGroupMedia(peerId, video, ice, listener)
         override fun startRecording(grant: RecordingGrant) = Unit
         override fun stopRecording() = Unit
         override fun announceRecording(started: Boolean) = Unit

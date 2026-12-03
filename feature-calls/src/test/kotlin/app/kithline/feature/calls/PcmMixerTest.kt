@@ -24,6 +24,16 @@ class PcmMixerTest {
     }
 
     @Test
+    fun severalVoicesAreSummedRatherThanQueued() {
+        val mixer = PcmMixer()
+        mixer.add(1, ShortArray(PcmMixer.FRAME) { 100 })
+        mixer.add(true, ShortArray(PcmMixer.FRAME) { 1 })
+        mixer.add(2, ShortArray(PcmMixer.FRAME) { 20 })
+        assertEquals(121.toShort(), mixer.frame(flush = false)!!.first())
+        assertNull(mixer.frame(flush = true))
+    }
+
+    @Test
     fun aSilentSideDoesNotStallTheRecording() {
         val mixer = PcmMixer()
         mixer.add(true, ShortArray(PcmMixer.RATE / 2) { 5 })

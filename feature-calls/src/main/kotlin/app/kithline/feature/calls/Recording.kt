@@ -29,21 +29,23 @@ private const val BIT_RATE = 64_000
  */
 @Singleton
 class CallRecorder @Inject constructor(private val recordings: RecordingRepository) {
-    private class Chunk(val local: Boolean, val samples: ShortArray)
+    /** [source] is null for this phone's microphone, otherwise one of the people heard. */
+    private class Chunk(val source: Int?, val samples: ShortArray)
 
     @Volatile
     private var session: Session? = null
 
-    val remoteSink = AudioTrackSink { data, bitsPerSample, sampleRate, channels, frames, _ ->
+    /** Where the voice arriving over one connection is delivered. */
+    fun sink(source: Int) = AudioTrackSink { data, bitsPerSample, sampleRate, channels, frames, _ ->
         if (bitsPerSample == 16) {
             val copy = ByteArray(frames * channels * 2)
             data.duplicate().get(copy, 0, minOf(copy.size, data.remaining()))
-            session?.offer(false, copy, sampleRate, channels)
+            session?.offer(source, copy, sampleRate, channels)
         }
     }
 
     fun onMicrophone(data: ByteArray, sampleRate: Int, channels: Int) {
-        session?.offer(true, data, sampleRate, channels)
+        session?.offer(null, data, sampleRate, channels)
     }
 
     @Synchronized
@@ -85,8 +87,8 @@ class CallRecorder @Inject constructor(private val recordings: RecordingReposito
 
         val thread = Thread({ run() }, "call-recorder")
 
-        fun offer(local: Boolean, data: ByteArray, sampleRate: Int, channels: Int) {
-            if (!stopping) queue.offer(Chunk(local, PcmMixer.toMono(data, sampleRate, channels)))
+        fun offer(source: Int?, data: ByteArray, sampleRate: Int, channels: Int) {
+            if (!stopping) queue.offer(Chunk(source, PcmMixer.toMono(data, sampleRate, channels)))
         }
 
         fun finish() {
@@ -98,7 +100,8 @@ class CallRecorder @Inject constructor(private val recordings: RecordingReposito
             try {
                 while (!stopping || queue.isNotEmpty()) {
                     val chunk = queue.poll(50, TimeUnit.MILLISECONDS) ?: continue
-                    mixer.add(chunk.local, chunk.samples)
+                    val source = chunk.source
+                    if (source == null) mixer.add(true, chunk.samples) else mixer.add(source, chunk.samples)
                     while (true) encode(mixer.frame(flush = false) ?: break)
                 }
                 while (true) encode(mixer.frame(flush = true) ?: break)
@@ -159,7 +162,7 @@ fun adtsHeader(payload: Int): ByteArray {
     )
 }
 
-/** Mixes the microphone and the far end into 48 kHz mono, tolerating one side running late. */
+/** Mixes the microphone and everyone heard into 48 kHz mono, tolerating some of them running late. */
 class PcmMixer {
     private class Fifo {
         private var data = ShortArray(RATE)
@@ -181,19 +184,22 @@ class PcmMixer {
     }
 
     private val local = Fifo()
-    private val remote = Fifo()
+    private val remote = LinkedHashMap<Int, Fifo>()
 
-    fun add(isLocal: Boolean, samples: ShortArray) = (if (isLocal) local else remote).add(samples)
+    fun add(isLocal: Boolean, samples: ShortArray) = if (isLocal) local.add(samples) else add(0, samples)
 
-    /** The next 20 ms, or null if neither side has enough yet. */
+    /** Sound from one of the others, told apart by [source] so that voices are summed, not queued. */
+    fun add(source: Int, samples: ShortArray) = remote.getOrPut(source) { Fifo() }.add(samples)
+
+    /** The next 20 ms, or null if not enough has arrived yet. */
     fun frame(flush: Boolean): ShortArray? {
-        val both = local.size >= FRAME && remote.size >= FRAME
-        val oneIsFarAhead = local.size >= MAX_LAG || remote.size >= MAX_LAG
-        val leftover = flush && (local.size > 0 || remote.size > 0)
-        if (!both && !oneIsFarAhead && !leftover) return null
+        val sides = listOf(local) + remote.values
+        val everyone = remote.isNotEmpty() && sides.all { it.size >= FRAME }
+        val oneIsFarAhead = sides.any { it.size >= MAX_LAG }
+        val leftover = flush && sides.any { it.size > 0 }
+        if (!everyone && !oneIsFarAhead && !leftover) return null
         val mixed = IntArray(FRAME)
-        local.take(mixed, FRAME)
-        remote.take(mixed, FRAME)
+        sides.forEach { it.take(mixed, FRAME) }
         return ShortArray(FRAME) { mixed[it].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort() }
     }
 

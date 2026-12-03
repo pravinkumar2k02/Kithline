@@ -34,6 +34,7 @@ import app.kithline.database.NotificationDetail
 import app.kithline.database.RecordingRepository
 import app.kithline.engine.CallPhase
 import app.kithline.engine.EngineEvent
+import app.kithline.engine.GroupCallPhase
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.previewOf
 import app.kithline.model.ConversationKind
@@ -139,7 +140,8 @@ class ConnectionController @Inject constructor(
                 repository.accountId(),
                 foreground.visible,
                 preferences.settings.map { it.stayConnected }.distinctUntilChanged(),
-                engine.calls.state.map { it != null && it.phase != CallPhase.ENDED }.distinctUntilChanged(),
+                combine(engine.calls.state, engine.groupCalls.state) { _, _ -> engine.calls.busy || engine.groupCalls.busy }
+                    .distinctUntilChanged(),
             ) { account, visible, stay, inCall -> account != null && (visible || stay || inCall) }
                 .debounce { if (it) 0 else BACKGROUND_GRACE_MS }
                 .distinctUntilChanged()
@@ -165,6 +167,16 @@ class ConnectionController @Inject constructor(
                 if (call?.phase == CallPhase.INCOMING) ringing = call.callId
                 if (call != null && call.callId == ringing && call.phase == CallPhase.ENDED) {
                     if (call.connectedAt == 0L && call.endReason != app.kithline.model.HangupReason.DECLINED) notifier.missedCall(call.peerId)
+                    ringing = null
+                }
+            }
+        }
+        scope.launch {
+            var ringing: String? = null
+            engine.groupCalls.state.collect { call ->
+                if (call?.phase == GroupCallPhase.INCOMING) ringing = call.callId
+                if (call != null && call.callId == ringing && call.phase == GroupCallPhase.ENDED) {
+                    if (call.connectedAt == 0L && call.endReason != app.kithline.model.HangupReason.DECLINED) notifier.missedCall(call.groupId)
                     ringing = null
                 }
             }

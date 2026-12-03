@@ -26,6 +26,7 @@ import app.kithline.database.AppPreferences
 import app.kithline.database.NotificationDetail
 import app.kithline.engine.CallPhase
 import app.kithline.engine.CallState
+import app.kithline.engine.GroupCallPhase
 import app.kithline.engine.KithlineEngine
 import app.kithline.designsystem.R as DesignR
 import dagger.hilt.android.AndroidEntryPoint
@@ -80,24 +81,26 @@ class CallNotifications @Inject constructor(
      * Looks up the caller's name, unless the user asked for notifications that reveal nothing.
      * Reads the database, so it must run off the main thread; [ongoing] uses what it found.
      */
-    fun displayName(peerId: String): String {
+    fun displayName(conversationId: String): String {
         val hidden = runBlocking { preferences.current().notificationDetail } == NotificationDetail.HIDDEN
-        val name = if (hidden) null else engine.chats.contact(peerId)?.name
-        return (name ?: context.getString(R.string.call_someone)).also { named = peerId to it }
+        // A group is named by its title, a person by what the user calls them.
+        val name = if (hidden) null else engine.chats.conversation(conversationId)?.title ?: engine.chats.contact(conversationId)?.name
+        return (name ?: context.getString(R.string.call_someone)).also { named = conversationId to it }
     }
 
     private fun hangUpIntent(): PendingIntent = PendingIntent.getBroadcast(
         context, 1, Intent(context, CallActionReceiver::class.java).setAction(ACTION_HANG_UP), flags(),
     )
 
-    fun showIncoming(state: CallState) {
+    /** [conversationId] is the caller, or the group being called. */
+    fun showIncoming(conversationId: String, video: Boolean) {
         val show = PendingIntent.getActivity(context, 2, CallActivity.show(context), flags())
         val answer = PendingIntent.getActivity(context, 3, CallActivity.answer(context), flags())
-        val caller = Person.Builder().setName(displayName(state.peerId)).setImportant(true).build()
+        val caller = Person.Builder().setName(displayName(conversationId)).setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL_INCOMING)
             .setSmallIcon(DesignR.drawable.ic_kithline_mark)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, hangUpIntent(), answer))
-            .setContentText(context.getString(if (state.video) R.string.call_incoming_video else R.string.call_incoming_audio))
+            .setContentText(context.getString(if (video) R.string.call_incoming_video else R.string.call_incoming_audio))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -111,7 +114,7 @@ class CallNotifications @Inject constructor(
             manager.notify(
                 INCOMING_ID,
                 NotificationCompat.Builder(context, CHANNEL_INCOMING).setSmallIcon(DesignR.drawable.ic_kithline_mark)
-                    .setContentTitle(displayName(state.peerId)).setContentIntent(show)
+                    .setContentTitle(displayName(conversationId)).setContentIntent(show)
                     .addAction(0, context.getString(R.string.call_answer), answer)
                     .addAction(0, context.getString(R.string.call_decline), hangUpIntent())
                     .setOngoing(true).build(),
@@ -122,11 +125,11 @@ class CallNotifications @Inject constructor(
     fun cancelIncoming() = manager.cancel(INCOMING_ID)
 
     fun ongoing(): Notification {
-        val state = engine.calls.state.value
+        val conversation = engine.calls.state.value?.peerId ?: engine.groupCalls.state.value?.groupId
         val show = PendingIntent.getActivity(context, 4, CallActivity.show(context), flags())
         return NotificationCompat.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(DesignR.drawable.ic_kithline_mark)
-            .setContentTitle(named?.takeIf { it.first == state?.peerId }?.second ?: context.getString(R.string.call_ongoing))
+            .setContentTitle(named?.takeIf { it.first == conversation }?.second ?: context.getString(R.string.call_ongoing))
             .setContentText(context.getString(R.string.call_ongoing))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(show)
@@ -147,6 +150,7 @@ class CallActionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 engine.calls.hangUp()
+                engine.groupCalls.hangUp()
             } finally {
                 pending.finish()
             }
@@ -236,36 +240,57 @@ class CallCoordinator @Inject constructor(
         started = true
         notifications.createChannels()
         engine.calls.platform = webRtc
+        engine.groupCalls.platform = webRtc
         engine.peerFiles.links = dataLinks
         scope.launch {
             engine.calls.state.distinctUntilChangedBy { it?.let { s -> s.callId to s.phase } }.collectLatest { state ->
                 // Phase and failure category only: no identifiers, addresses or session descriptions.
                 state?.let { Log.i(TAG, "call ${it.phase}" + (it.endReason?.let { r -> " $r" } ?: "") + (it.failure?.let { f -> " ($f)" } ?: "")) }
                 when (state?.phase) {
-                    null -> release()
-                    CallPhase.INCOMING -> {
-                        notifications.showIncoming(state)
-                        if (appVisible()) runCatching { context.startActivity(CallActivity.show(context)) }
-                    }
+                    null -> releaseIfIdle()
+                    CallPhase.INCOMING -> ring(state.peerId, state.video)
                     CallPhase.DIALING, CallPhase.RINGING, CallPhase.CONNECTING -> {
                         notifications.cancelIncoming()
-                        engage(state)
+                        engage(state.peerId, state.video)
                     }
-                    CallPhase.CONNECTED, CallPhase.RECONNECTING -> engage(state)
+                    CallPhase.CONNECTED, CallPhase.RECONNECTING -> engage(state.peerId, state.video)
                     CallPhase.ENDED -> {
-                        release()
+                        releaseIfIdle()
                         delay(2_500)
                         engine.calls.dismiss()
                     }
                 }
             }
         }
+        scope.launch {
+            engine.groupCalls.state.distinctUntilChangedBy { it?.let { s -> s.callId to s.phase } }.collectLatest { state ->
+                state?.let { Log.i(TAG, "group call ${it.phase}" + (it.endReason?.let { r -> " $r" } ?: "")) }
+                when (state?.phase) {
+                    null -> releaseIfIdle()
+                    GroupCallPhase.INCOMING -> ring(state.groupId, state.video)
+                    GroupCallPhase.ACTIVE -> {
+                        notifications.cancelIncoming()
+                        engage(state.groupId, state.video)
+                    }
+                    GroupCallPhase.ENDED -> {
+                        releaseIfIdle()
+                        delay(2_500)
+                        engine.groupCalls.dismiss()
+                    }
+                }
+            }
+        }
     }
 
-    private fun engage(state: CallState) {
-        notifications.displayName(state.peerId)
-        router.begin(state.video)
-        if (!state.video && proximity == null) {
+    private fun ring(conversationId: String, video: Boolean) {
+        notifications.showIncoming(conversationId, video)
+        if (appVisible()) runCatching { context.startActivity(CallActivity.show(context)) }
+    }
+
+    private fun engage(conversationId: String, video: Boolean) {
+        notifications.displayName(conversationId)
+        router.begin(video)
+        if (!video && proximity == null) {
             val power = context.getSystemService(PowerManager::class.java)
             if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
                 proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kithline:call").apply { acquire(4 * 60 * 60 * 1000L) }
@@ -277,7 +302,12 @@ class CallCoordinator @Inject constructor(
                 override fun onAvailable(network: Network) {
                     val previous = current
                     current = network
-                    if (previous != null && previous != network) scope.launch { engine.calls.onNetworkChanged() }
+                    if (previous != null && previous != network) {
+                        scope.launch {
+                            engine.calls.onNetworkChanged()
+                            engine.groupCalls.onNetworkChanged()
+                        }
+                    }
                 }
             }
             context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
@@ -285,7 +315,9 @@ class CallCoordinator @Inject constructor(
         }
     }
 
-    private fun release() {
+    /** A call of one kind going quiet must not take the audio away from a call of the other. */
+    private fun releaseIfIdle() {
+        if (engine.calls.busy || engine.groupCalls.busy) return
         notifications.cancelIncoming()
         router.end()
         proximity?.takeIf { it.isHeld }?.release()

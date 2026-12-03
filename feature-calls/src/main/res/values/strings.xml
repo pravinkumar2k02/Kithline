@@ -61,6 +61,16 @@
     <string name="call_announce_started">This call is now being recorded.</string>
     <string name="call_announce_stopped">Call recording has stopped.</string>
 
+    <string name="call_group_incoming">%1$s started a group call</string>
+    <string name="call_group_join">Join</string>
+    <string name="call_group_waiting">Waiting for others to join…</string>
+    <string name="call_group_with">%1$d with you</string>
+    <string name="call_group_encrypted">End-to-end encrypted, phone to phone. Each connection has its own security code.</string>
+    <string name="call_group_muted">Microphone off</string>
+    <string name="call_group_code">Code %1$s</string>
+    <string name="call_group_record_body">Everyone in the call is asked first. Recording starts only if all agree, stops if anyone new joins or anyone withdraws, and is stored encrypted on this phone only.</string>
+    <string name="call_group_record_ask_body">If everyone agrees, the audio of all of you is recorded and stored on their phone. You can withdraw at any time.</string>
+
     <string name="call_history_title">Calls</string>
     <string name="call_history_empty">Your calls will appear here.</string>
     <string name="call_history_missed">Missed</string>

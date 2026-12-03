@@ -109,6 +109,20 @@ class CallViewModel @Inject constructor(
     val state = engine.calls.state
     val media = webRtc.active
     val routes = router.routes
+    val groupState = engine.groupCalls.state
+    val groupMedia = webRtc.group
+    val groupLocalVideo = webRtc.groupLocalVideo
+
+    /** The title of the group being called, and a name for everyone in it. */
+    val groupNames = engine.groupCalls.state.map { it?.groupId }.distinctUntilChanged()
+        .map { id ->
+            if (id == null) return@map "" to emptyMap<String, String>()
+            val members = engine.groups.get(id)?.members.orEmpty()
+            val names = members.associate { it.accountId to (engine.chats.contact(it.accountId)?.name ?: it.name.orEmpty()) }
+            engine.chats.conversation(id)?.title.orEmpty() to names
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "" to emptyMap())
 
     /** True between asking to start a call and the engine reporting it, so the screen does not close early. */
     @Volatile
@@ -132,10 +146,13 @@ class CallViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
 
-    fun startCall(peerId: String, video: Boolean, onFailure: () -> Unit) {
+    /** Calls a contact, or everyone in a group, depending on what [target] names. */
+    fun startCall(target: String, video: Boolean, onFailure: () -> Unit) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { engine.calls.start(peerId, video) }
+                withContext(Dispatchers.IO) {
+                    if (engine.groups.get(target) != null) engine.groupCalls.start(target, video) else engine.calls.start(target, video)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -150,20 +167,30 @@ class CallViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) { runCatching { block() } }
     }
 
-    fun hangUp() = act { engine.calls.hangUp() }
-    fun microphone(on: Boolean) = act { engine.calls.setMicrophone(on) }
-    fun camera(on: Boolean) = act { engine.calls.setCamera(on) }
+    private val inGroup get() = engine.groupCalls.state.value != null
+
+    fun hangUp() = act { if (inGroup) engine.groupCalls.hangUp() else engine.calls.hangUp() }
+    fun microphone(on: Boolean) = act { if (inGroup) engine.groupCalls.setMicrophone(on) else engine.calls.setMicrophone(on) }
+    fun camera(on: Boolean) = act { if (inGroup) engine.groupCalls.setCamera(on) else engine.calls.setCamera(on) }
     fun switchCamera() {
-        media.value?.switchCamera()
+        (media.value ?: groupMedia.value.values.firstOrNull())?.switchCamera()
     }
     fun route(route: AudioRoute) = router.select(route)
-    fun requestRecording() = act { engine.calls.requestRecording(lawNoticeAccepted = true) }
-    fun answerRecording(accept: Boolean) = act { engine.calls.answerRecordingRequest(accept, lawNoticeAccepted = accept) }
-    fun revokeRecording() = act { engine.calls.revokeRecording() }
+    fun requestRecording() = act {
+        if (inGroup) engine.groupCalls.requestRecording(lawNoticeAccepted = true) else engine.calls.requestRecording(lawNoticeAccepted = true)
+    }
+    fun answerRecording(accept: Boolean) = act {
+        if (inGroup) {
+            engine.groupCalls.answerRecordingRequest(accept, lawNoticeAccepted = accept)
+        } else {
+            engine.calls.answerRecordingRequest(accept, lawNoticeAccepted = accept)
+        }
+    }
+    fun revokeRecording() = act { if (inGroup) engine.groupCalls.revokeRecording() else engine.calls.revokeRecording() }
 }
 
 @Composable
-private fun VideoView(track: VideoTrack, webRtc: WebRtcCalls, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
+internal fun VideoView(track: VideoTrack, webRtc: WebRtcCalls, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
     var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     AndroidView(
         modifier = modifier,
@@ -328,7 +355,7 @@ fun CallScreen(
     }
 }
 
-private fun toggled(on: Boolean) = if (on) Color(0xFF6D5BB5) else Color(0xFF3A3644)
+internal fun toggled(on: Boolean) = if (on) Color(0xFF6D5BB5) else Color(0xFF3A3644)
 
 /** A permanent, unmistakable indicator for as long as anything is being recorded. */
 @Composable
@@ -383,7 +410,7 @@ private fun Status(call: CallState) {
 }
 
 @Composable
-private fun CallButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+internal fun CallButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
     FilledIconButton(
         onClick = onClick,
         shape = CircleShape,
@@ -393,7 +420,7 @@ private fun CallButton(icon: ImageVector, label: String, color: Color, onClick: 
 }
 
 @Composable
-private fun RouteButton(routes: AudioRoutes, onSelect: (AudioRoute) -> Unit) {
+internal fun RouteButton(routes: AudioRoutes, onSelect: (AudioRoute) -> Unit) {
     var open by remember { mutableStateOf(false) }
     fun icon(route: AudioRoute) = when (route) {
         AudioRoute.EARPIECE -> Icons.Filled.Hearing
@@ -426,7 +453,7 @@ private fun RouteButton(routes: AudioRoutes, onSelect: (AudioRoute) -> Unit) {
 
 /** Recording cannot be requested or allowed without confirming the legal notice. */
 @Composable
-private fun ConsentDialog(title: String, body: String, confirm: String, dismiss: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConsentDialog(title: String, body: String, confirm: String, dismiss: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var accepted by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

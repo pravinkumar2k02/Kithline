@@ -188,13 +188,12 @@ fun ChatScreen(
                 },
                 actions = {
                     var menu by remember { mutableStateOf(false) }
-                    if (!isGroup) {
-                        IconButton(onClick = { onCall(viewModel.conversationId, false) }, enabled = !contact.blocked && !contact.keyChangePending) {
-                            Icon(Icons.Filled.Call, stringResource(R.string.chat_audio_call))
-                        }
-                        IconButton(onClick = { onCall(viewModel.conversationId, true) }, enabled = !contact.blocked && !contact.keyChangePending) {
-                            Icon(Icons.Filled.Videocam, stringResource(R.string.chat_video_call))
-                        }
+                    val callable = canWrite && (isGroup || !contact.keyChangePending)
+                    IconButton(onClick = { onCall(viewModel.conversationId, false) }, enabled = callable) {
+                        Icon(Icons.Filled.Call, stringResource(R.string.chat_audio_call))
+                    }
+                    IconButton(onClick = { onCall(viewModel.conversationId, true) }, enabled = callable) {
+                        Icon(Icons.Filled.Videocam, stringResource(R.string.chat_video_call))
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }

@@ -34,8 +34,8 @@ class RecordingGrant internal constructor(val callId: String, val recordingId: S
 
 interface CallPlatform {
     fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia
-    /** Media for one connection of a group call. All of them send the same microphone and camera. */
-    fun createGroupMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia
+    /** Media for the connection with [peerId] in a group call. All connections send the same microphone and camera. */
+    fun createGroupMedia(peerId: String, video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia
     fun startRecording(grant: RecordingGrant)
     fun stopRecording()
     /** An audible announcement that recording has started or ended. */

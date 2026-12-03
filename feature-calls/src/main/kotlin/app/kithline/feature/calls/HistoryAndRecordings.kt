@@ -72,8 +72,8 @@ data class CallEntry(val id: String, val peerId: String, val name: String, val v
 
 @HiltViewModel
 class CallHistoryViewModel @Inject constructor(repository: ChatRepository) : ViewModel() {
-    val entries = combine(repository.callHistory(), repository.contacts()) { messages, contacts ->
-        val names = contacts.associate { it.accountId to it.name }
+    val entries = combine(repository.callHistory(), repository.conversations()) { messages, rows ->
+        val names = rows.associate { it.conversation.id to it.title }
         messages.map { message ->
             val parts = message.systemDetail.orEmpty().split(':')
             val missed = message.system == SystemEvent.CALL_MISSED
@@ -153,8 +153,8 @@ class RecordingsViewModel @Inject constructor(
     repository: ChatRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
-    val items = combine(recordings.all(), repository.contacts()) { list, contacts ->
-        val names = contacts.associate { it.accountId to it.name }
+    val items = combine(recordings.all(), repository.conversations()) { list, rows ->
+        val names = rows.associate { it.conversation.id to it.title }
         list.map { it to (names[it.peerId] ?: Contact(it.peerId).name) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

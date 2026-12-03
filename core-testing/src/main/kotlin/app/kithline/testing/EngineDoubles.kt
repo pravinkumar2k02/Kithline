@@ -88,7 +88,7 @@ class FakeCallPlatform(private val fingerprint: String) : CallPlatform {
     override fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) =
         FakeCallMedia(listener, video, fingerprint).also { media = it }
 
-    override fun createGroupMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener) =
+    override fun createGroupMedia(peerId: String, video: Boolean, ice: IceConfig, listener: CallMediaListener) =
         FakeCallMedia(listener, video, fingerprint).also(groupMedia::add)
 
     override fun startRecording(grant: RecordingGrant) {

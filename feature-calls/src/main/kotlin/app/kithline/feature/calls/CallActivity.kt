@@ -16,17 +16,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.kithline.database.AppPreferences
 import app.kithline.designsystem.KithlineTheme
 import app.kithline.engine.CallPhase
+import app.kithline.engine.GroupCallPhase
 import app.kithline.engine.KithlineEngine
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,20 +78,26 @@ class CallActivity : ComponentActivity() {
         }
         setContent {
             KithlineTheme {
-                CallScreen(
-                    viewModel = viewModel,
-                    compact = inPictureInPicture.value,
-                    onAnswer = ::answer,
-                    onShareScreen = ::shareScreen,
-                    onStopSharing = ::stopSharing,
-                    onClose = ::finishAndRemoveTask,
-                )
+                val group by viewModel.groupState.collectAsStateWithLifecycle()
+                if (group != null) {
+                    GroupCallScreen(viewModel = viewModel, onJoin = ::answer, onClose = ::finishAndRemoveTask)
+                } else {
+                    CallScreen(
+                        viewModel = viewModel,
+                        compact = inPictureInPicture.value,
+                        onAnswer = ::answer,
+                        onShareScreen = ::shareScreen,
+                        onStopSharing = ::stopSharing,
+                        onClose = ::finishAndRemoveTask,
+                    )
+                }
             }
         }
         // Handling the request first marks a new call as starting; only then is "no call" a reason to leave.
         if (savedInstanceState == null) handle(intent)
         lifecycleScope.launch {
-            engine.calls.state.collect { if (it == null && !viewModel.starting) finishAndRemoveTask() }
+            combine(engine.calls.state, engine.groupCalls.state) { one, group -> one == null && group == null }
+                .collect { idle -> if (idle && !viewModel.starting) finishAndRemoveTask() }
         }
     }
 
@@ -110,14 +120,15 @@ class CallActivity : ComponentActivity() {
     private fun handle(intent: Intent) {
         when (intent.action) {
             ACTION_START -> {
-                val peer = intent.getStringExtra(EXTRA_PEER) ?: return
+                // A contact's account id, or the id of a group to call.
+                val target = intent.getStringExtra(EXTRA_PEER) ?: return
                 val video = intent.getBooleanExtra(EXTRA_VIDEO, false)
                 intent.action = ACTION_SHOW
-                if (engine.calls.state.value?.let { it.phase != CallPhase.ENDED } == true) return
+                if (engine.calls.busy || engine.groupCalls.busy) return
                 viewModel.starting = true
                 withPermissions(video) {
                     CallService.start(this, video)
-                    viewModel.startCall(peer, video) {
+                    viewModel.startCall(target, video) {
                         Toast.makeText(this, R.string.call_failed_start, Toast.LENGTH_LONG).show()
                         finishAndRemoveTask()
                     }
@@ -130,17 +141,19 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    /** Accepts a ringing call, or joins a ringing group call. */
     private fun answer() {
-        val state = engine.calls.state.value ?: return
-        withPermissions(state.video) {
-            CallService.start(this, state.video)
+        val group = engine.groupCalls.state.value?.takeIf { it.phase == GroupCallPhase.INCOMING }
+        val video = group?.video ?: engine.calls.state.value?.video ?: return
+        withPermissions(video) {
+            CallService.start(this, video)
             lifecycleScope.launch {
                 try {
-                    withContext(Dispatchers.IO) { engine.calls.accept() }
+                    withContext(Dispatchers.IO) { if (group != null) engine.groupCalls.join() else engine.calls.accept() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    engine.calls.hangUp()
+                    viewModel.hangUp()
                 }
             }
         }

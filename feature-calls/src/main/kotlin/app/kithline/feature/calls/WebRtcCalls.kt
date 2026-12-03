@@ -63,6 +63,7 @@ private data class CaptureProfile(val width: Int, val height: Int, val fps: Int,
 
 private val HIGH = CaptureProfile(1280, 720, 30, 2_500_000)
 private val SAVING = CaptureProfile(640, 480, 24, 600_000)
+private const val GROUP_BITRATE = 500_000
 
 internal suspend fun createDescription(call: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
     call(
@@ -110,7 +111,7 @@ class WebRtcCalls @Inject constructor(
         val audio = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
-            .setSamplesReadyCallback { samples -> active.value?.onMicrophoneSamples(samples) }
+            .setSamplesReadyCallback { samples -> (active.value ?: group.value.values.firstOrNull())?.onMicrophoneSamples(samples) }
             .createAudioDeviceModule()
         PeerConnectionFactory.builder()
             .setAudioDeviceModule(audio)
@@ -122,25 +123,65 @@ class WebRtcCalls @Inject constructor(
     private val activeMedia = MutableStateFlow<Media?>(null)
     val active: StateFlow<Media?> = activeMedia.asStateFlow()
 
+    /** The connections of a group call, by the account at the other end. */
+    private val groupMedia = MutableStateFlow<Map<String, Media>>(emptyMap())
+    val group: StateFlow<Map<String, Media>> = groupMedia.asStateFlow()
+
+    /** The microphone and camera of a group call, which all its connections send. */
+    private var shared: LocalSources? = null
+    private val sharedVideoState = MutableStateFlow<VideoTrack?>(null)
+    val groupLocalVideo: StateFlow<VideoTrack?> = sharedVideoState.asStateFlow()
+
     override fun createMedia(video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia {
-        val relayOnly = runBlocking { preferences.current().relayCallsOnly }
         activeMedia.value?.close()
-        return try {
-            Media(video, ice, relayOnly, listener).also { activeMedia.value = it }
-        } catch (e: LinkageError) {
-            // A device whose processor the WebRTC build does not support fails the call, not the app.
-            throw IllegalStateException("media engine unavailable", e)
+        return guarded {
+            Media(video, ice, relayOnly(), listener, LocalSources(video), peerId = null).also { activeMedia.value = it }
+        }
+    }
+
+    @Synchronized
+    override fun createGroupMedia(peerId: String, video: Boolean, ice: IceConfig, listener: CallMediaListener): CallMedia {
+        groupMedia.value[peerId]?.close()
+        return guarded {
+            val sources = shared ?: LocalSources(video).also {
+                shared = it
+                sharedVideoState.value = it.video.value
+            }
+            Media(video, ice, relayOnly(), listener, sources, peerId).also { groupMedia.value = groupMedia.value + (peerId to it) }
+        }
+    }
+
+    private fun relayOnly() = runBlocking { preferences.current().relayCallsOnly }
+
+    private fun <T> guarded(create: () -> T): T = try {
+        create()
+    } catch (e: LinkageError) {
+        // A device whose processor the WebRTC build does not support fails the call, not the app.
+        throw IllegalStateException("media engine unavailable", e)
+    }
+
+    @Synchronized
+    private fun forget(media: Media) {
+        if (activeMedia.value === media) activeMedia.value = null
+        media.peerId?.let { if (groupMedia.value[it] === media) groupMedia.value = groupMedia.value - it }
+        if (media.peerId == null) {
+            media.local.dispose()
+        } else if (groupMedia.value.isEmpty()) {
+            sharedVideoState.value = null
+            shared?.dispose()
+            shared = null
         }
     }
 
     override fun startRecording(grant: RecordingGrant) {
-        val media = activeMedia.value ?: error("no call")
+        val connections = listOfNotNull(activeMedia.value).ifEmpty { groupMedia.value.values.toList() }
+        check(connections.isNotEmpty()) { "no call" }
         recorder.start(grant)
-        media.attachRecorder()
+        connections.forEach { it.attachRecorder() }
     }
 
     override fun stopRecording() {
-        activeMedia.value?.detachRecorder()
+        (listOfNotNull(activeMedia.value) + groupMedia.value.values).forEach { it.detachRecorder() }
         recorder.stop()
     }
 
@@ -152,14 +193,95 @@ class WebRtcCalls @Inject constructor(
         return if (metered || saving) SAVING else HIGH
     }
 
+    /** This phone's microphone and, in a video call, camera. */
+    inner class LocalSources(withVideo: Boolean) {
+        private val profile = captureProfile()
+        val maxBitrate: Int get() = profile.maxBitrate
+        val audioSource: AudioSource
+        val audioTrack: AudioTrack
+        private var videoSource: VideoSource? = null
+        private var camera: CameraVideoCapturer? = null
+        private var cameraHelper: SurfaceTextureHelper? = null
+        private val videoState = MutableStateFlow<VideoTrack?>(null)
+        val video: StateFlow<VideoTrack?> = videoState.asStateFlow()
+        private var cameraOn = withVideo
+        private var disposed = false
+
+        @Volatile
+        var microphoneOn = true
+            private set
+
+        init {
+            // Touching the factory first matters: building it is what loads WebRTC's native library.
+            val peerFactory = factory
+            val processing = MediaConstraints().apply {
+                for (name in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter")) {
+                    mandatory.add(MediaConstraints.KeyValuePair(name, "true"))
+                }
+            }
+            audioSource = peerFactory.createAudioSource(processing)
+            audioTrack = peerFactory.createAudioTrack("audio", audioSource)
+            if (withVideo) startCamera()
+        }
+
+        private fun startCamera() {
+            val enumerator = Camera2Enumerator(context)
+            val name = enumerator.deviceNames.firstOrNull(enumerator::isFrontFacing) ?: enumerator.deviceNames.firstOrNull() ?: return
+            val capturer = enumerator.createCapturer(name, null) ?: return
+            val source = factory.createVideoSource(false)
+            val helper = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
+            capturer.initialize(helper, context, source.capturerObserver)
+            capturer.startCapture(profile.width, profile.height, profile.fps)
+            camera = capturer
+            cameraHelper = helper
+            videoSource = source
+            videoState.value = factory.createVideoTrack("video", source)
+        }
+
+        fun setMicrophone(on: Boolean) {
+            microphoneOn = on
+            if (!disposed) audioTrack.setEnabled(on)
+        }
+
+        @Synchronized
+        fun setCamera(on: Boolean) {
+            if (disposed || cameraOn == on) return
+            cameraOn = on
+            videoState.value?.setEnabled(on)
+            // Stopping capture also releases the camera and its indicator.
+            if (on) camera?.startCapture(profile.width, profile.height, profile.fps) else camera?.stopCapture()
+        }
+
+        fun switchCamera() {
+            camera?.switchCamera(null)
+        }
+
+        @Synchronized
+        fun dispose() {
+            if (disposed) return
+            disposed = true
+            val track = videoState.value
+            videoState.value = null
+            runCatching { camera?.stopCapture() }
+            camera?.dispose()
+            track?.dispose()
+            videoSource?.dispose()
+            cameraHelper?.dispose()
+            audioTrack.dispose()
+            audioSource.dispose()
+        }
+    }
+
+    /** One connection: with the other person, or with one member of a group call. */
     inner class Media(
         val video: Boolean,
         ice: IceConfig,
         relayOnly: Boolean,
         private val listener: CallMediaListener,
+        val local: LocalSources,
+        /** Set for a connection of a group call, which shares [local] with the others. */
+        val peerId: String?,
     ) : CallMedia {
-        private val profile = captureProfile()
-
         // Touching the factory first matters: building it is what loads WebRTC's native library.
         private val peerFactory = factory
         private val keys: FrameCryptorKeyProvider = FrameCryptorFactory.createFrameCryptorKeyProvider(
@@ -168,29 +290,20 @@ class WebRtcCalls @Inject constructor(
         private val cryptors = mutableListOf<FrameCryptor>()
         private var keyed = false
 
-        private val audioSource: AudioSource
-        private val audioTrack: AudioTrack
-        private var videoSource: VideoSource? = null
-        private var camera: CameraVideoCapturer? = null
-        private var cameraHelper: SurfaceTextureHelper? = null
         private var screen: VideoCapturer? = null
         private var screenSource: VideoSource? = null
         private var screenTrack: VideoTrack? = null
         private var screenHelper: SurfaceTextureHelper? = null
         private var videoSender: RtpSender? = null
-        private var cameraOn = video
 
-        private val localVideoState = MutableStateFlow<VideoTrack?>(null)
-        val localVideo: StateFlow<VideoTrack?> = localVideoState.asStateFlow()
+        val localVideo: StateFlow<VideoTrack?> = local.video
         private val remoteVideoState = MutableStateFlow<VideoTrack?>(null)
         val remoteVideo: StateFlow<VideoTrack?> = remoteVideoState.asStateFlow()
         private val sharingState = MutableStateFlow(false)
         val sharingScreen: StateFlow<Boolean> = sharingState.asStateFlow()
 
         private var remoteAudio: AudioTrack? = null
-
-        @Volatile
-        private var microphoneOn = true
+        private val remoteSink = recorder.sink(peerId?.hashCode() ?: 0)
 
         @Volatile
         private var recording = false
@@ -210,39 +323,21 @@ class WebRtcCalls @Inject constructor(
                 if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
             }
             connection = factory.createPeerConnection(configuration, observer()) ?: error("WebRTC unavailable")
-
-            val processing = MediaConstraints().apply {
-                for (name in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter")) {
-                    mandatory.add(MediaConstraints.KeyValuePair(name, "true"))
+            connection.addTrack(local.audioTrack, listOf(STREAM_ID))
+            if (video) {
+                local.video.value?.let { track ->
+                    videoSender = connection.addTrack(track, listOf(STREAM_ID))
+                    videoSender?.let(::limitBitrate)
                 }
             }
-            audioSource = factory.createAudioSource(processing)
-            audioTrack = factory.createAudioTrack("audio", audioSource)
-            connection.addTrack(audioTrack, listOf(STREAM_ID))
-            if (video) startCamera()
-        }
-
-        private fun startCamera() {
-            val enumerator = Camera2Enumerator(context)
-            val name = enumerator.deviceNames.firstOrNull(enumerator::isFrontFacing) ?: enumerator.deviceNames.firstOrNull() ?: return
-            val capturer = enumerator.createCapturer(name, null) ?: return
-            val source = factory.createVideoSource(false)
-            val helper = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
-            capturer.initialize(helper, context, source.capturerObserver)
-            capturer.startCapture(profile.width, profile.height, profile.fps)
-            val track = factory.createVideoTrack("video", source)
-            videoSender = connection.addTrack(track, listOf(STREAM_ID))
-            videoSender?.let(::limitBitrate)
-            camera = capturer
-            cameraHelper = helper
-            videoSource = source
-            localVideoState.value = track
         }
 
         private fun limitBitrate(sender: RtpSender) {
             val parameters = sender.parameters
             if (parameters.encodings.isEmpty()) return
-            parameters.encodings.forEach { it.maxBitrateBps = profile.maxBitrate }
+            // A group call sends a copy to everyone, so each copy gets less.
+            val limit = if (peerId == null) local.maxBitrate else GROUP_BITRATE
+            parameters.encodings.forEach { it.maxBitrateBps = limit }
             sender.parameters = parameters
         }
 
@@ -317,7 +412,7 @@ class WebRtcCalls @Inject constructor(
                     is VideoTrack -> remoteVideoState.value = track
                     is AudioTrack -> {
                         remoteAudio = track
-                        if (recording) track.addSink(recorder.remoteSink)
+                        if (recording) track.addSink(remoteSink)
                     }
                 }
             }
@@ -335,22 +430,13 @@ class WebRtcCalls @Inject constructor(
 
         // --- Controls ---
 
-        override fun setMicrophone(on: Boolean) {
-            microphoneOn = on
-            if (!closed) audioTrack.setEnabled(on)
-        }
+        override fun setMicrophone(on: Boolean) = local.setMicrophone(on)
 
         override fun setCamera(on: Boolean) {
-            if (closed || cameraOn == on) return
-            cameraOn = on
-            localVideoState.value?.setEnabled(on)
-            // Stopping capture also releases the camera and its indicator.
-            if (on) camera?.startCapture(profile.width, profile.height, profile.fps) else camera?.stopCapture()
+            if (!closed) local.setCamera(on)
         }
 
-        fun switchCamera() {
-            camera?.switchCamera(null)
-        }
+        fun switchCamera() = local.switchCamera()
 
         /** Replaces the camera with the screen. [permission] is the result of the system capture dialog. */
         fun startScreenShare(permission: Intent, onStopped: () -> Unit) {
@@ -381,7 +467,7 @@ class WebRtcCalls @Inject constructor(
         fun stopScreenShare() {
             val capturer = screen ?: return
             screen = null
-            if (!closed) videoSender?.setTrack(localVideoState.value, false)
+            if (!closed) videoSender?.setTrack(local.video.value, false)
             runCatching { capturer.stopCapture() }
             capturer.dispose()
             screenTrack?.dispose()
@@ -397,16 +483,17 @@ class WebRtcCalls @Inject constructor(
 
         fun attachRecorder() {
             recording = true
-            remoteAudio?.addSink(recorder.remoteSink)
+            remoteAudio?.addSink(remoteSink)
         }
 
         fun detachRecorder() {
+            if (!recording) return
             recording = false
-            if (!closed) remoteAudio?.removeSink(recorder.remoteSink)
+            if (!closed) remoteAudio?.removeSink(remoteSink)
         }
 
         fun onMicrophoneSamples(samples: JavaAudioDeviceModule.AudioSamples) {
-            if (recording && microphoneOn) recorder.onMicrophone(samples.data, samples.sampleRate, samples.channelCount)
+            if (recording && local.microphoneOn) recorder.onMicrophone(samples.data, samples.sampleRate, samples.channelCount)
         }
 
         // --- Quality ---
@@ -438,31 +525,24 @@ class WebRtcCalls @Inject constructor(
             )
         }
 
-        @Synchronized
         override fun close() {
-            if (closed) return
-            detachRecorder()
-            stopScreenShare()
-            closed = true
-            val local = localVideoState.value
-            localVideoState.value = null
-            remoteVideoState.value = null
-            runCatching { camera?.stopCapture() }
-            camera?.dispose()
-            cryptors.forEach {
-                it.isEnabled = false
-                it.dispose()
+            synchronized(this) {
+                if (closed) return
+                detachRecorder()
+                stopScreenShare()
+                closed = true
+                remoteVideoState.value = null
+                cryptors.forEach {
+                    it.isEnabled = false
+                    it.dispose()
+                }
+                cryptors.clear()
+                connection.close()
+                connection.dispose()
+                keys.dispose()
             }
-            cryptors.clear()
-            connection.close()
-            connection.dispose()
-            local?.dispose()
-            videoSource?.dispose()
-            cameraHelper?.dispose()
-            audioTrack.dispose()
-            audioSource.dispose()
-            keys.dispose()
-            if (activeMedia.value === this) activeMedia.value = null
+            // Outside the lock: this may release the camera, which other connections ask about.
+            forget(this)
         }
     }
 }
