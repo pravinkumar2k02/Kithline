@@ -67,7 +67,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.kithline.designsystem.R as DesignR
 
+private val LINK = Regex("kithline://add\\?\\S+")
+
 data class NewChatState(
+    /** Null until read. An account without a server finds people only by their code. */
+    val serverless: Boolean? = null,
     val busy: Boolean = false,
     val search: NumberSearch? = null,
     val message: Int? = null,
@@ -83,6 +87,13 @@ class NewChatViewModel @Inject constructor(
     private val mutable = MutableStateFlow(NewChatState())
     val state: StateFlow<NewChatState> = mutable.asStateFlow()
     val contacts = repository.contacts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            val serverless = withContext(Dispatchers.IO) { engine.serverless }
+            mutable.update { it.copy(serverless = serverless) }
+        }
+    }
 
     fun inviteLink(onReady: (String) -> Unit) {
         viewModelScope.launch { onReady(withContext(Dispatchers.IO) { engine.contacts.myCode().toUri() }) }
@@ -100,8 +111,15 @@ class NewChatViewModel @Inject constructor(
     }
 
     fun addById(input: String) {
-        val code = ContactCode.parse(input) ?: AccountIds.parse(input)?.let { ContactCode(it, null) }
-        if (code == null) mutable.update { it.copy(message = R.string.con_invalid_id) } else addCode(code, scannedInPerson = false)
+        // A whole invitation message may be pasted; the link is picked out of it.
+        val link = LINK.find(input)?.value
+        val code = link?.let(ContactCode::parse) ?: AccountIds.parse(input)?.let { ContactCode(it, null) }
+        if (code == null) {
+            val wrong = if (mutable.value.serverless == true) R.string.con_needs_link else R.string.con_invalid_id
+            mutable.update { it.copy(message = wrong) }
+        } else {
+            addCode(code, scannedInPerson = false)
+        }
     }
 
     fun scanned(text: String) {
@@ -112,6 +130,11 @@ class NewChatViewModel @Inject constructor(
     fun addCode(code: ContactCode, scannedInPerson: Boolean) = work {
         if (code.accountId == engine.account?.accountId) {
             mutable.update { it.copy(message = R.string.con_own_account) }
+            return@work
+        }
+        // Without a server an id alone does not say where the account can be reached.
+        if (engine.serverless && code.relayKey == null) {
+            mutable.update { it.copy(message = R.string.con_needs_link) }
             return@work
         }
         val added = engine.contacts.addFromCode(code, scannedInPerson)
@@ -219,9 +242,11 @@ fun NewChatScreen(
                 state.message?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
                 ActionRow(stringResource(R.string.con_scan), leading = { Icon(Icons.Filled.QrCodeScanner, null) }, onClick = scan)
                 ActionRow(stringResource(R.string.con_my_code), leading = { Icon(Icons.Filled.QrCode2, null) }, onClick = onMyCode)
-                SectionTitle(stringResource(R.string.con_by_number))
-                SearchField(number, { number = it.take(32) }, stringResource(R.string.con_number_field), stringResource(R.string.con_search), KeyboardType.Phone) {
-                    viewModel.searchNumber(number, region)
+                if (state.serverless == false) {
+                    SectionTitle(stringResource(R.string.con_by_number))
+                    SearchField(number, { number = it.take(32) }, stringResource(R.string.con_number_field), stringResource(R.string.con_search), KeyboardType.Phone) {
+                        viewModel.searchNumber(number, region)
+                    }
                 }
             }
             state.search?.let { search ->
@@ -253,10 +278,12 @@ fun NewChatScreen(
                 }
             }
             item {
-                SectionTitle(stringResource(R.string.con_by_id))
-                SearchField(id, { id = it.take(200) }, stringResource(R.string.con_id_field), stringResource(R.string.con_add), KeyboardType.Ascii) {
-                    viewModel.addById(id)
-                }
+                val byLink = state.serverless == true
+                SectionTitle(stringResource(if (byLink) R.string.con_by_link else R.string.con_by_id))
+                SearchField(
+                    id, { id = it.take(500) }, stringResource(if (byLink) R.string.con_link_field else R.string.con_id_field),
+                    stringResource(R.string.con_add), KeyboardType.Uri,
+                ) { viewModel.addById(id) }
                 if (contacts.isNotEmpty()) SectionTitle(stringResource(R.string.con_saved))
             }
             items(contacts.filterNot { it.blocked }, key = { "saved-" + it.accountId }) { contact ->

@@ -61,7 +61,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (storeFilePath.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
         }
+        // Shrunk exactly like a release, but allowed to use a test relay on the emulator's host.
+        // Shrinking has broken calls before, so they are tried on this build.
+        create("minifiedTest") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".minified"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+
+    sourceSets.getByName("minifiedTest").res.srcDir("src/debug/res")
 
     compileOptions {
         // Required by libsignal.

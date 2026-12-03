@@ -77,6 +77,18 @@ class CallTest {
     }
 
     @Test
+    fun connectionReportsAreAppliedInTheOrderTheyArrive() {
+        val (_, bob) = connectedCall()
+        val listener = bob.calls.media!!.listener
+        repeat(300) {
+            listener.onConnection(MediaConnection.DISCONNECTED)
+            listener.onConnection(MediaConnection.CONNECTED)
+        }
+        Thread.sleep(1_000)
+        assertEquals(CallPhase.CONNECTED, bob.call!!.phase)
+    }
+
+    @Test
     fun aLostConnectionRestartsIce() {
         val (alice, bob) = connectedCall()
         val first = bob.calls.media!!.remoteSdp

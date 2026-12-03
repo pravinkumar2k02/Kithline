@@ -218,6 +218,7 @@ class CallCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val engine: KithlineEngine,
     private val webRtc: WebRtcCalls,
+    private val dataLinks: WebRtcDataLinks,
     private val notifications: CallNotifications,
     private val router: AudioRouter,
 ) {
@@ -235,6 +236,7 @@ class CallCoordinator @Inject constructor(
         started = true
         notifications.createChannels()
         engine.calls.platform = webRtc
+        engine.peerFiles.links = dataLinks
         scope.launch {
             engine.calls.state.distinctUntilChangedBy { it?.let { s -> s.callId to s.phase } }.collectLatest { state ->
                 // Phase and failure category only: no identifiers, addresses or session descriptions.

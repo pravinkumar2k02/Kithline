@@ -14,6 +14,7 @@ import app.kithline.protocol.Protocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +53,25 @@ class CallController(
 
     private val mutex = Mutex()
     private var session: Session? = null
+
+    /** What the media engine reports, as call id and state, in the order it happened. */
+    private val connectionChanges = Channel<Pair<String, MediaConnection>>(Channel.UNLIMITED)
+
+    init {
+        // One consumer: handled separately, "disconnected" could overtake the "connected" that
+        // followed it, leaving a working call marked as lost until it was ended.
+        scope.launch {
+            for ((callId, connection) in connectionChanges) {
+                try {
+                    mutex.withLock { onMediaConnection(callId, connection) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The call's own timers end it if it cannot recover.
+                }
+            }
+        }
+    }
 
     /** Everything belonging to the current call. */
     private class Session(val callId: String, val peerId: String) {
@@ -459,7 +479,7 @@ class CallController(
         }
 
         override fun onConnection(state: MediaConnection) {
-            scope.launch { mutex.withLock { onMediaConnection(callId, state) } }
+            connectionChanges.trySend(callId to state)
         }
     }
 

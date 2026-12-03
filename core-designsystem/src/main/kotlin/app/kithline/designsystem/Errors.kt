@@ -17,6 +17,7 @@ fun errorMessage(error: Throwable): Int = when (error) {
     is ApiFailure -> when {
         error.status == 429 -> R.string.error_rate_limited
         error.status == 404 -> R.string.error_not_found
+        error.code == "needs_server" -> R.string.error_needs_server
         error.code == "number_verified_elsewhere" -> R.string.error_number_taken
         error.status == 413 -> R.string.error_too_large
         else -> R.string.error_generic

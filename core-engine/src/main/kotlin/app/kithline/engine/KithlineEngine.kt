@@ -77,6 +77,8 @@ class KithlineEngine(
 
     fun relaySettings(): RelaySettings = relay.settings()
 
+    fun relayProblem(settings: RelaySettings): RelayProblem? = relay.problem(settings)
+
     /** Takes effect at the next connection. */
     fun saveRelaySettings(settings: RelaySettings) {
         relay.saveSettings(settings)

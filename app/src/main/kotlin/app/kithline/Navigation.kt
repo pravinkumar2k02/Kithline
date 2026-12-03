@@ -48,6 +48,7 @@ import app.kithline.feature.chat.StarredScreen
 import app.kithline.feature.contacts.ContactScreen
 import app.kithline.feature.contacts.MyCodeScreen
 import app.kithline.feature.contacts.NewChatScreen
+import app.kithline.feature.settings.ConnectionScreen
 import app.kithline.feature.settings.DevicesScreen
 import app.kithline.feature.settings.SafetyScreen
 import app.kithline.feature.settings.SettingsScreen
@@ -65,6 +66,7 @@ private object Routes {
     const val RECORDINGS = "recordings"
     const val DEVICES = "devices"
     const val SAFETY = "safety"
+    const val CONNECTION = "connection"
 
     fun chat(id: String) = "chat/${Uri.encode(id)}"
     fun contact(id: String) = "contact/${Uri.encode(id)}"
@@ -165,6 +167,7 @@ private fun Graph(navigation: NavHostController, modifier: Modifier) {
                 onMyCode = { navigation.navigate(Routes.MY_CODE) },
                 onDevices = { navigation.navigate(Routes.DEVICES) },
                 onSafety = { navigation.navigate(Routes.SAFETY) },
+                onConnection = { navigation.navigate(Routes.CONNECTION) },
             )
         }
         composable(Routes.CHAT, arguments = listOf(id)) {
@@ -199,6 +202,7 @@ private fun Graph(navigation: NavHostController, modifier: Modifier) {
         composable(Routes.STARRED) { StarredScreen(onBack = back, onOpen = openChat) }
         composable(Routes.RECORDINGS) { RecordingsScreen(onBack = back) }
         composable(Routes.DEVICES) { DevicesScreen(onBack = back) }
+        composable(Routes.CONNECTION) { ConnectionScreen(onBack = back) }
         composable(Routes.SAFETY) { SafetyScreen(onBack = back, onContact = { navigation.navigate(Routes.contact(it)) }) }
     }
 }

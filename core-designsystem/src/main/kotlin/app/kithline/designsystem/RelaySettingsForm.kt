@@ -1,0 +1,80 @@
+package app.kithline.designsystem
+
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import app.kithline.engine.RelayProblem
+import app.kithline.engine.RelaySettings
+
+/** Which public relays carry messages and call setup, and the optional relay for calls. */
+@Suppress("UnusedReceiverParameter") // Its children are spaced by the column they are placed in.
+@Composable
+fun ColumnScope.RelaySettingsForm(
+    initial: RelaySettings,
+    check: (RelaySettings) -> RelayProblem?,
+    onSave: (RelaySettings) -> Unit,
+) {
+    var relays by rememberSaveable { mutableStateOf(initial.relays.joinToString("\n")) }
+    var turn by rememberSaveable { mutableStateOf(initial.turnUrl) }
+    var user by rememberSaveable { mutableStateOf(initial.turnUser) }
+    var password by rememberSaveable { mutableStateOf(initial.turnPassword) }
+    var problem by rememberSaveable { mutableStateOf<RelayProblem?>(null) }
+    val address = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
+
+    Text(stringResource(R.string.ds_relays_help))
+    OutlinedTextField(
+        relays, { relays = it.take(2000) }, label = { Text(stringResource(R.string.ds_relays_label)) },
+        keyboardOptions = address, minLines = 4, modifier = Modifier.fillMaxWidth(),
+    )
+    TextButton(onClick = { relays = RelaySettings.DEFAULT_RELAYS.joinToString("\n") }) {
+        Text(stringResource(R.string.ds_relays_defaults))
+    }
+    Text(stringResource(R.string.ds_turn_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.ds_turn_help), style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(
+        turn, { turn = it.take(1000) }, label = { Text(stringResource(R.string.ds_turn_url)) },
+        keyboardOptions = address, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        user, { user = it.take(256) }, label = { Text(stringResource(R.string.ds_turn_user)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        password, { password = it.take(256) }, label = { Text(stringResource(R.string.ds_turn_password)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    problem?.let {
+        val text = when (it) {
+            RelayProblem.NO_RELAY -> R.string.ds_relays_none
+            RelayProblem.BAD_RELAY -> R.string.ds_relays_bad
+            RelayProblem.BAD_CALL_RELAY -> R.string.ds_turn_bad
+        }
+        Text(stringResource(text), color = MaterialTheme.colorScheme.error)
+    }
+    Button(
+        onClick = {
+            val settings = RelaySettings(
+                relays = relays.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                turnUrl = turn.trim(), turnUser = user.trim(), turnPassword = password,
+            )
+            problem = check(settings)
+            if (problem == null) onSave(settings)
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.ds_save)) }
+}

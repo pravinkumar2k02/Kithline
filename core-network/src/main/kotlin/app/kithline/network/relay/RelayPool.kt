@@ -77,7 +77,7 @@ class RelayPool(
     /** Plain `ws://` is accepted only for these hosts (this machine, or the emulator's host). */
     private val insecureHosts: Set<String> = setOf("localhost", "127.0.0.1"),
 ) : AutoCloseable {
-    private val addresses = urls.map { it.trim() }.filter(::acceptable).distinct()
+    private val addresses = urls.map { it.trim() }.filter { accepts(it, insecureHosts) }.distinct()
 
     /** Connections that identify this account: they listen for its messages and publish its keys. */
     private val links = addresses.map(::Link)
@@ -93,14 +93,17 @@ class RelayPool(
     @Volatile
     private var closed = false
 
-    private fun acceptable(url: String): Boolean {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return false
-        return !uri.host.isNullOrEmpty() && (uri.scheme == "wss" || (uri.scheme == "ws" && uri.host in insecureHosts))
-    }
-
     override fun close() {
         closed = true
         (links + outbound).forEach { it.drop(IOException("closed")) }
+    }
+
+    companion object {
+        /** Whether [url] is an address this app will connect to. */
+        fun accepts(url: String, insecureHosts: Set<String>): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            return !uri.host.isNullOrEmpty() && (uri.scheme == "wss" || (uri.scheme == "ws" && uri.host in insecureHosts))
+        }
     }
 
     private inner class Link(val url: String) {

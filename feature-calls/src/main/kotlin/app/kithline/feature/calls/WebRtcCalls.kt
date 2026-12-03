@@ -64,6 +64,37 @@ private data class CaptureProfile(val width: Int, val height: Int, val fps: Int,
 private val HIGH = CaptureProfile(1280, 720, 30, 2_500_000)
 private val SAVING = CaptureProfile(640, 480, 24, 600_000)
 
+internal suspend fun createDescription(call: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
+    call(
+        object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription) = continuation.resume(description)
+            override fun onCreateFailure(error: String?) =
+                continuation.resumeWithException(IllegalStateException("SDP creation failed: ${error.orEmpty()}"))
+            override fun onSetSuccess() = Unit
+            override fun onSetFailure(error: String?) = Unit
+        },
+    )
+}
+
+internal suspend fun setDescription(call: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { continuation ->
+    call(
+        object : SdpObserver {
+            override fun onSetSuccess() = continuation.resume(Unit)
+            override fun onSetFailure(error: String?) =
+                continuation.resumeWithException(IllegalStateException("SDP rejected: ${error.orEmpty()}"))
+            override fun onCreateSuccess(description: SessionDescription) = Unit
+            override fun onCreateFailure(error: String?) = Unit
+        },
+    )
+}
+
+internal fun iceServers(ice: IceConfig): List<PeerConnection.IceServer> = ice.servers.map { server ->
+    PeerConnection.IceServer.builder(server.urls)
+        .setUsername(server.username.orEmpty())
+        .setPassword(server.credential.orEmpty())
+        .createIceServer()
+}
+
 /** The WebRTC implementation of the engine's call ports. */
 @Singleton
 class WebRtcCalls @Inject constructor(
@@ -74,7 +105,7 @@ class WebRtcCalls @Inject constructor(
 ) : CallPlatform {
     val egl: EglBase by lazy { EglBase.create() }
 
-    private val factory: PeerConnectionFactory by lazy {
+    internal val factory: PeerConnectionFactory by lazy {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
         val audio = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true)
@@ -170,13 +201,7 @@ class WebRtcCalls @Inject constructor(
         private val connection: PeerConnection
 
         init {
-            val servers = ice.servers.map { server ->
-                PeerConnection.IceServer.builder(server.urls)
-                    .setUsername(server.username.orEmpty())
-                    .setPassword(server.credential.orEmpty())
-                    .createIceServer()
-            }
-            val configuration = PeerConnection.RTCConfiguration(servers).apply {
+            val configuration = PeerConnection.RTCConfiguration(iceServers(ice)).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
@@ -227,20 +252,20 @@ class WebRtcCalls @Inject constructor(
             val constraints = MediaConstraints().apply {
                 if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
             }
-            val offer = create { connection.createOffer(it, constraints) }
-            set { connection.setLocalDescription(it, offer) }
+            val offer = createDescription { connection.createOffer(it, constraints) }
+            setDescription { connection.setLocalDescription(it, offer) }
             return offer.description
         }
 
         override suspend fun acceptOffer(sdp: String): String {
-            set { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, sdp)) }
-            val answer = create { connection.createAnswer(it, MediaConstraints()) }
-            set { connection.setLocalDescription(it, answer) }
+            setDescription { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, sdp)) }
+            val answer = createDescription { connection.createAnswer(it, MediaConstraints()) }
+            setDescription { connection.setLocalDescription(it, answer) }
             return answer.description
         }
 
         override suspend fun applyAnswer(sdp: String) {
-            set { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, sdp)) }
+            setDescription { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, sdp)) }
         }
 
         override fun addCandidates(candidates: List<IceCandidateData>) {
@@ -267,30 +292,6 @@ class WebRtcCalls @Inject constructor(
             cryptors.add(
                 FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, receiver, STREAM_ID, FrameCryptorAlgorithm.AES_GCM, keys)
                     .apply { isEnabled = true },
-            )
-        }
-
-        private suspend fun create(call: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
-            call(
-                object : SdpObserver {
-                    override fun onCreateSuccess(description: SessionDescription) = continuation.resume(description)
-                    override fun onCreateFailure(error: String?) =
-                        continuation.resumeWithException(IllegalStateException("SDP creation failed: ${error.orEmpty()}"))
-                    override fun onSetSuccess() = Unit
-                    override fun onSetFailure(error: String?) = Unit
-                },
-            )
-        }
-
-        private suspend fun set(call: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { continuation ->
-            call(
-                object : SdpObserver {
-                    override fun onSetSuccess() = continuation.resume(Unit)
-                    override fun onSetFailure(error: String?) =
-                        continuation.resumeWithException(IllegalStateException("SDP rejected: ${error.orEmpty()}"))
-                    override fun onCreateSuccess(description: SessionDescription) = Unit
-                    override fun onCreateFailure(error: String?) = Unit
-                },
             )
         }
 

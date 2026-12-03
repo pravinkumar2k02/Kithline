@@ -19,3 +19,17 @@ dependencies {
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.websockets)
 }
+
+dependencies {
+    // For running the test relay on its own; the desktop build of this library needs Java 21.
+    runtimeOnly(libs.secp256k1.jni.jvm)
+}
+
+configurations.named("runtimeClasspath") { attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21) }
+
+// Prints what `java -cp` needs to start app.kithline.testing.TestRelayMainKt.
+tasks.register("testRelayClasspath") {
+    val classpath = sourceSets["main"].runtimeClasspath
+    dependsOn(classpath)
+    doLast { println(classpath.asPath) }
+}

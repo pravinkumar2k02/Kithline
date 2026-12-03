@@ -5,6 +5,8 @@
 # this, loading the native library traps with SIGILL and every call kills a release build.
 -keep class org.jni_zero.** { *; }
 -keep class net.zetetic.database.** { *; }
+# The secp256k1 binding finds its Android loader by name.
+-keep class fr.acinq.secp256k1.** { *; }
 
 # Optional annotations referenced by dependencies.
 -dontwarn com.google.errorprone.annotations.**

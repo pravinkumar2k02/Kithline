@@ -259,6 +259,28 @@ class RelayTest {
         assertEquals(listOf("hello"), bob.texts(alice))
     }
 
+    @Test
+    fun settingsThatCannotWorkAreRefusedAndACallRelayIsPassedOn() {
+        val alice = client("Alice")
+        val engine = alice.engine
+        assertEquals(RelayProblem.NO_RELAY, engine.relayProblem(RelaySettings(relays = emptyList())))
+        for (bad in listOf("https://relay.example", "ws://relay.example", "relay.example")) {
+            assertEquals(bad, RelayProblem.BAD_RELAY, engine.relayProblem(RelaySettings(relays = listOf(bad))))
+        }
+        assertEquals(null, engine.relayProblem(RelaySettings()))
+        assertEquals(RelayProblem.BAD_CALL_RELAY, engine.relayProblem(RelaySettings(turnUrl = "turn:host.example:80")))
+        assertEquals(RelayProblem.BAD_CALL_RELAY, engine.relayProblem(RelaySettings(turnUrl = "https://x", turnUser = "u", turnPassword = "p")))
+        val settings = RelaySettings(
+            relays = listOf(relay.url), turnUrl = "turn:host.example:80\nturns:host.example:443?transport=tcp",
+            turnUser = "someone", turnPassword = "secret",
+        )
+        assertEquals(null, engine.relayProblem(settings))
+        engine.saveRelaySettings(settings)
+        val ice = runBlocking { engine.api.iceConfig() }
+        assertEquals(settings.callRelays, ice.servers.last().urls)
+        assertEquals("someone", ice.servers.last().username)
+    }
+
     private fun source(client: Client, bytes: ByteArray, name: String) = File(client.root, "outgoing-$name").apply { writeBytes(bytes) }
 
     private fun Client.status(with: Client, id: String) = chats.message(with.id, id)!!.attachment!!.status

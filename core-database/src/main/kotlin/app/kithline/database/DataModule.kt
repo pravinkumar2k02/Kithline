@@ -1,7 +1,7 @@
 package app.kithline.database
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
+import android.security.NetworkSecurityPolicy
 import androidx.room.Room
 import app.kithline.engine.FileArea
 import app.kithline.engine.KithlineEngine
@@ -52,11 +52,12 @@ object DataModule {
     @Provides
     @Singleton
     fun engine(@ApplicationContext context: Context, database: KithlineDatabase, files: FileArea): KithlineEngine {
-        // Debuggable builds may also talk to a test relay on the emulator's host computer.
-        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        // Test builds may also talk to a relay on this device or the emulator's host computer. Which
+        // addresses may go unencrypted is the build's network security configuration: none, as shipped.
+        val policy = NetworkSecurityPolicy.getInstance()
         return KithlineEngine(
             RoomSecretStore(database), RoomChatStore(database), KeystoreDeviceSigner(), files,
-            insecureRelayHosts = if (debuggable) setOf("localhost", "127.0.0.1", "10.0.2.2") else setOf("localhost", "127.0.0.1"),
+            insecureRelayHosts = setOf("localhost", "127.0.0.1", "10.0.2.2").filter(policy::isCleartextTrafficPermitted).toSet(),
         )
     }
 }

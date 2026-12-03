@@ -89,14 +89,22 @@ private const val SEEN_RETENTION_MS = 8L * 24 * 60 * 60 * 1000
 private const val PADDING = 1024
 private const val MAX_RELAY_CONTENT = 120_000
 
+/** What is wrong with settings the user typed. */
+enum class RelayProblem { NO_RELAY, BAD_RELAY, BAD_CALL_RELAY }
+
+private val CALL_RELAY = Regex("turns?:[A-Za-z0-9.\\-]+(:[0-9]{1,5})?(\\?transport=(udp|tcp))?")
+
 @Serializable
 data class RelaySettings(
     val relays: List<String> = DEFAULT_RELAYS,
-    /** Optional call relay for networks that block direct connections, e.g. `turn:host:3478`. */
+    /** Optional call relay for networks that block direct connections, e.g. `turn:host:3478`. May list several. */
     val turnUrl: String = "",
     val turnUser: String = "",
     val turnPassword: String = "",
 ) {
+    /** The call relay addresses, one entry each. */
+    val callRelays: List<String> get() = turnUrl.split(' ', ',', '\n', '\r', '\t').filter { it.isNotEmpty() }
+
     companion object {
         /** Free public relays that accept events without an account. Users can change the list. */
         val DEFAULT_RELAYS = listOf("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom")
@@ -162,6 +170,16 @@ class RelayBackend(
     fun settings(): RelaySettings =
         text(NAMESPACE, SETTINGS)?.let { runCatching { Protocol.json.decodeFromString(RelaySettings.serializer(), it) }.getOrNull() }
             ?: RelaySettings()
+
+    fun problem(settings: RelaySettings): RelayProblem? = when {
+        settings.relays.isEmpty() -> RelayProblem.NO_RELAY
+        settings.relays.any { !RelayPool.accepts(it, insecureHosts) } -> RelayProblem.BAD_RELAY
+        // WebRTC refuses a TURN server without credentials, which would stop every call.
+        settings.callRelays.isNotEmpty() &&
+            (!settings.callRelays.all(CALL_RELAY::matches) || settings.turnUser.isBlank() || settings.turnPassword.isEmpty()) ->
+            RelayProblem.BAD_CALL_RELAY
+        else -> null
+    }
 
     fun saveSettings(settings: RelaySettings) {
         // Relays that are new to the list need to be told this account's keys.
@@ -472,8 +490,8 @@ class RelayBackend(
     override suspend fun iceConfig(): IceConfig {
         val settings = settings()
         val servers = mutableListOf(IceServer(RelaySettings.STUN))
-        if (settings.turnUrl.isNotBlank()) {
-            servers.add(IceServer(listOf(settings.turnUrl.trim()), settings.turnUser, settings.turnPassword))
+        if (settings.callRelays.isNotEmpty() && problem(settings) != RelayProblem.BAD_CALL_RELAY) {
+            servers.add(IceServer(settings.callRelays, settings.turnUser.trim(), settings.turnPassword))
         }
         return IceConfig(servers, 3600)
     }

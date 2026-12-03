@@ -11,6 +11,7 @@ import app.kithline.database.ChatRepository
 import app.kithline.designsystem.errorMessage
 import app.kithline.engine.FileArea
 import app.kithline.engine.KithlineEngine
+import app.kithline.engine.RelaySettings
 import app.kithline.model.ClientSettings
 import app.kithline.model.LocalAccount
 import app.kithline.protocol.AccountExport
@@ -36,6 +37,9 @@ import kotlinx.coroutines.withContext
 
 data class SettingsState(
     val account: LocalAccount? = null,
+    /** True for an account that uses public relays and no server. */
+    val serverless: Boolean = false,
+    val relays: RelaySettings? = null,
     val client: ClientSettings = ClientSettings(),
     /** Null until the server has answered. */
     val privacy: PrivacySettings? = null,
@@ -64,13 +68,15 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 fun size(directory: File) = directory.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                val serverless = engine.serverless
                 mutable.update {
                     it.copy(
                         account = engine.account, client = engine.chats.settings(),
+                        serverless = serverless, relays = if (serverless) engine.relaySettings() else null,
                         attachmentBytes = size(files.attachments), recordingBytes = size(files.recordings),
                     )
                 }
-                if (engine.account == null) return@withContext
+                if (engine.account == null || serverless) return@withContext
                 runCatching { engine.api.privacy() }.onSuccess { privacy -> mutable.update { it.copy(privacy = privacy) } }
                 runCatching { engine.api.phoneStatus() }.onSuccess { phone -> mutable.update { it.copy(phone = phone) } }
                 runCatching { engine.api.devices().devices }.onSuccess { devices -> mutable.update { it.copy(devices = devices) } }
@@ -126,6 +132,15 @@ class SettingsViewModel @Inject constructor(
 
     fun resetKeys() = work(R.string.set_reset_done) { engine.resetEncryptionKeys() }
 
+    fun relayProblem(settings: RelaySettings) = engine.relayProblem(settings)
+
+    fun saveRelays(settings: RelaySettings) = work(R.string.set_connection_saved) {
+        engine.saveRelaySettings(settings)
+        // "Always relay" without a call relay would stop every call.
+        if (settings.callRelays.isEmpty()) preferences.update { it.copy(relayCallsOnly = false) }
+        mutable.update { it.copy(relays = settings) }
+    }
+
     fun revoke(deviceId: Int) = work {
         engine.api.removeDevice(deviceId)
         val devices = engine.api.devices().devices
@@ -150,9 +165,18 @@ class SettingsViewModel @Inject constructor(
         preferences.update { AppSettings() }
     }
 
-    fun deleteAccount() = work {
-        engine.deleteAccount()
-        preferences.update { AppSettings() }
+    fun deleteAccount() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { engine.deleteAccount() }
+                preferences.update { AppSettings() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Without a server, an account can still be erased here when no relay can be told.
+                mutable.update { if (it.serverless) it.copy(offerOfflineErase = true) else it.copy(message = errorMessage(e)) }
+            }
+        }
     }
 
     fun export(target: Uri) = work(R.string.set_export_done) {

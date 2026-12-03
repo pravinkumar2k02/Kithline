@@ -1,6 +1,9 @@
 package app.kithline.feature.settings
 
 import android.app.KeyguardManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,7 +47,9 @@ import app.kithline.designsystem.ActionRow
 import app.kithline.designsystem.Avatar
 import app.kithline.designsystem.ConfirmDialog
 import app.kithline.designsystem.EmptyState
+import app.kithline.designsystem.RelaySettingsForm
 import app.kithline.designsystem.Screen
+import app.kithline.designsystem.ScrollColumn
 import app.kithline.designsystem.SectionTitle
 import app.kithline.designsystem.SwitchRow
 import app.kithline.designsystem.fileSize
@@ -60,6 +66,7 @@ fun SettingsScreen(
     onMyCode: () -> Unit,
     onDevices: () -> Unit,
     onSafety: () -> Unit,
+    onConnection: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -104,25 +111,28 @@ fun SettingsScreen(
                 SwitchRow(stringResource(R.string.set_typing), checked = state.client.typingIndicators) {
                     viewModel.updateClient(state.client.copy(typingIndicators = it))
                 }
-                val privacy = state.privacy
-                SwitchRow(
-                    stringResource(R.string.set_online), stringResource(R.string.set_online_summary),
-                    checked = privacy?.showOnline == true, enabled = privacy != null,
-                ) { on -> privacy?.let { viewModel.updatePrivacy(it.copy(showOnline = on)) } }
-                SwitchRow(stringResource(R.string.set_last_seen), checked = privacy?.showLastSeen == true, enabled = privacy != null) { on ->
-                    privacy?.let { viewModel.updatePrivacy(it.copy(showLastSeen = on)) }
+                // Online status and phone numbers are things only a server can offer.
+                if (!state.serverless) {
+                    val privacy = state.privacy
+                    SwitchRow(
+                        stringResource(R.string.set_online), stringResource(R.string.set_online_summary),
+                        checked = privacy?.showOnline == true, enabled = privacy != null,
+                    ) { on -> privacy?.let { viewModel.updatePrivacy(it.copy(showOnline = on)) } }
+                    SwitchRow(stringResource(R.string.set_last_seen), checked = privacy?.showLastSeen == true, enabled = privacy != null) { on ->
+                        privacy?.let { viewModel.updatePrivacy(it.copy(showLastSeen = on)) }
+                    }
+                    val phone = state.phone
+                    ActionRow(
+                        stringResource(R.string.set_number),
+                        stringResource(
+                            when {
+                                phone?.set != true -> R.string.set_number_none
+                                phone.verified -> R.string.set_number_verified
+                                else -> R.string.set_number_unverified
+                            },
+                        ),
+                    ) { numberDialog = true }
                 }
-                val phone = state.phone
-                ActionRow(
-                    stringResource(R.string.set_number),
-                    stringResource(
-                        when {
-                            phone?.set != true -> R.string.set_number_none
-                            phone.verified -> R.string.set_number_verified
-                            else -> R.string.set_number_unverified
-                        },
-                    ),
-                ) { numberDialog = true }
 
                 SectionTitle(stringResource(R.string.set_security))
                 SwitchRow(
@@ -135,16 +145,26 @@ fun SettingsScreen(
                     checked = app.appLock, enabled = lockAvailable || app.appLock,
                 ) { on -> viewModel.updateApp { it.copy(appLock = on) } }
                 ActionRow(stringResource(R.string.set_notifications), stringResource(notificationLabel(app.notificationDetail))) { notificationDialog = true }
-                SwitchRow(stringResource(R.string.set_relay), stringResource(R.string.set_relay_summary), checked = app.relayCallsOnly) { on ->
-                    viewModel.updateApp { it.copy(relayCallsOnly = on) }
-                }
+                val needsRelay = state.serverless && state.relays?.callRelays.isNullOrEmpty()
+                SwitchRow(
+                    stringResource(R.string.set_relay),
+                    stringResource(if (needsRelay) R.string.set_relay_needs else R.string.set_relay_summary),
+                    checked = app.relayCallsOnly, enabled = !needsRelay || app.relayCallsOnly,
+                ) { on -> viewModel.updateApp { it.copy(relayCallsOnly = on) } }
                 ActionRow(stringResource(R.string.set_safety), stringResource(R.string.set_safety_summary), onClick = onSafety)
-                ActionRow(stringResource(R.string.set_devices), onClick = onDevices)
+                if (!state.serverless) ActionRow(stringResource(R.string.set_devices), onClick = onDevices)
                 ActionRow(stringResource(R.string.set_reset_keys)) { confirm = Confirm.RESET_KEYS }
 
                 SectionTitle(stringResource(R.string.set_data))
-                SwitchRow(stringResource(R.string.set_stay_connected), stringResource(R.string.set_stay_connected_summary), checked = app.stayConnected) { on ->
-                    viewModel.updateApp { it.copy(stayConnected = on) }
+                SwitchRow(
+                    stringResource(R.string.set_stay_connected),
+                    stringResource(if (state.serverless) R.string.set_stay_connected_relays else R.string.set_stay_connected_summary),
+                    checked = app.stayConnected,
+                ) { on -> viewModel.updateApp { it.copy(stayConnected = on) } }
+                ActionRow(stringResource(R.string.set_battery), stringResource(R.string.set_battery_summary)) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                    )
                 }
                 SwitchRow(stringResource(R.string.set_wifi_only), checked = app.wifiOnlyTransfers) { on ->
                     viewModel.updateApp { it.copy(wifiOnlyTransfers = on) }
@@ -153,16 +173,27 @@ fun SettingsScreen(
                     stringResource(R.string.set_storage),
                     stringResource(R.string.set_storage_value, fileSize(state.attachmentBytes), fileSize(state.recordingBytes)),
                 ) { viewModel.load() }
-                ActionRow(stringResource(R.string.set_export)) { exporter.launch("kithline-account.json") }
+                if (!state.serverless) ActionRow(stringResource(R.string.set_export)) { exporter.launch("kithline-account.json") }
 
                 SectionTitle(stringResource(R.string.set_account))
-                state.account?.let { account ->
+                val relays = state.relays
+                if (state.serverless && relays != null) {
                     ActionRow(
-                        stringResource(R.string.set_server),
-                        account.serverUrl + (account.serverCertificateSha256?.let { "\nSHA-256 " + it.chunked(16).joinToString(" ") } ?: ""),
-                    ) {}
+                        stringResource(R.string.set_connection),
+                        pluralStringResource(R.plurals.set_connection_relays, relays.relays.size, relays.relays.size) + " · " +
+                            stringResource(if (relays.callRelays.isEmpty()) R.string.set_connection_no_turn else R.string.set_connection_turn),
+                        onClick = onConnection,
+                    )
+                } else {
+                    state.account?.let { account ->
+                        ActionRow(
+                            stringResource(R.string.set_server),
+                            account.serverUrl + (account.serverCertificateSha256?.let { "\nSHA-256 " + it.chunked(16).joinToString(" ") } ?: ""),
+                        ) {}
+                    }
+                    // With no server, signing out and deleting the account are the same thing.
+                    ActionRow(stringResource(R.string.set_logout)) { confirm = Confirm.LOGOUT }
                 }
-                ActionRow(stringResource(R.string.set_logout)) { confirm = Confirm.LOGOUT }
                 ActionRow(stringResource(R.string.set_delete_account)) { confirm = Confirm.DELETE }
 
                 SectionTitle(stringResource(R.string.set_about))
@@ -181,15 +212,17 @@ fun SettingsScreen(
             onDismiss = { confirm = null }, onConfirm = viewModel::logout,
         )
         Confirm.DELETE -> ConfirmDialog(
-            stringResource(R.string.set_delete_account), stringResource(R.string.set_delete_account_confirm),
+            stringResource(R.string.set_delete_account),
+            stringResource(if (state.serverless) R.string.set_delete_relays_confirm else R.string.set_delete_account_confirm),
             stringResource(R.string.set_delete_account), onDismiss = { confirm = null }, onConfirm = viewModel::deleteAccount,
         )
         null -> Unit
     }
     if (state.offerOfflineErase) {
         ConfirmDialog(
-            stringResource(R.string.set_logout), stringResource(R.string.set_logout_offline), stringResource(R.string.set_erase),
-            onDismiss = viewModel::dismissOfflineErase, onConfirm = viewModel::eraseOffline,
+            stringResource(if (state.serverless) R.string.set_delete_account else R.string.set_logout),
+            stringResource(if (state.serverless) R.string.set_delete_offline else R.string.set_logout_offline),
+            stringResource(R.string.set_erase), onDismiss = viewModel::dismissOfflineErase, onConfirm = viewModel::eraseOffline,
         )
     }
     if (numberDialog) {
@@ -249,6 +282,25 @@ private fun notificationLabel(detail: NotificationDetail) = when (detail) {
     NotificationDetail.FULL -> R.string.set_notifications_full
     NotificationDetail.SENDER_ONLY -> R.string.set_notifications_sender
     NotificationDetail.HIDDEN -> R.string.set_notifications_hidden
+}
+
+@Composable
+fun ConnectionScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            viewModel.consumedMessage()
+            snackbar.showSnackbar(context.getString(it))
+        }
+    }
+    Screen(stringResource(R.string.set_connection), onBack = onBack, snackbar = snackbar) { modifier ->
+        ScrollColumn(modifier) {
+            state.relays?.let { RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays) }
+        }
+    }
 }
 
 @Composable

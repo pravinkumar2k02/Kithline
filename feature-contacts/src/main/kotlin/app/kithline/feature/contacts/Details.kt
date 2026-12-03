@@ -75,11 +75,14 @@ class ContactViewModel @Inject constructor(
 ) : ViewModel() {
     val accountId: String = checkNotNull(saved["id"])
     val contact = repository.contact(accountId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Reports go to a server operator; without a server there is nobody to receive one. */
+    val canReport = MutableStateFlow(false)
     private val mutableNumbers = MutableStateFlow<List<DeviceSafetyNumber>>(emptyList())
     val numbers = mutableNumbers.asStateFlow()
     val message = MutableStateFlow<Int?>(null)
 
     init {
+        viewModelScope.launch { canReport.value = withContext(Dispatchers.IO) { !engine.serverless } }
         // Keys can change while the screen is open, which also changes the contact row.
         viewModelScope.launch {
             repository.contact(accountId).collectLatest { reload() }
@@ -134,6 +137,7 @@ class ContactViewModel @Inject constructor(
 fun ContactScreen(onBack: () -> Unit, viewModel: ContactViewModel = hiltViewModel()) {
     val contact by viewModel.contact.collectAsStateWithLifecycle()
     val numbers by viewModel.numbers.collectAsStateWithLifecycle()
+    val canReport by viewModel.canReport.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -243,20 +247,24 @@ fun ContactScreen(onBack: () -> Unit, viewModel: ContactViewModel = hiltViewMode
                 onClick = { if (current.blocked) viewModel.block(false) else confirmBlock = true },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(if (current.blocked) R.string.con_unblock else R.string.con_block)) }
-            OutlinedButton(onClick = { reporting = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.con_report)) }
+            if (canReport) {
+                OutlinedButton(onClick = { reporting = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.con_report)) }
+            }
         }
     }
 }
 
 @HiltViewModel
 class MyCodeViewModel @Inject constructor(private val engine: KithlineEngine) : ViewModel() {
-    val code = MutableStateFlow<Pair<String, String>?>(null)
+    class MyCode(val id: String, val link: String, val serverless: Boolean)
+
+    val code = MutableStateFlow<MyCode?>(null)
 
     init {
         viewModelScope.launch {
             code.value = withContext(Dispatchers.IO) {
                 val account = engine.account ?: return@withContext null
-                AccountIds.display(account.accountId) to engine.contacts.myCode().toUri()
+                MyCode(AccountIds.display(account.accountId), engine.contacts.myCode().toUri(), engine.serverless)
             }
         }
     }
@@ -268,16 +276,22 @@ fun MyCodeScreen(onBack: () -> Unit, viewModel: MyCodeViewModel = hiltViewModel(
     val context = LocalContext.current
     Screen(stringResource(R.string.con_my_title), onBack = onBack) { modifier ->
         ScrollColumn(modifier) {
-            val (id, link) = code ?: return@ScrollColumn
+            val mine = code ?: return@ScrollColumn
+            val id = mine.id
+            val link = mine.link
             Text(stringResource(R.string.con_my_body))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { QrImage(link) }
             Text(id, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             val template = stringResource(R.string.con_invite_text, link)
             Button(onClick = { shareText(context, template) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.con_share)) }
             OutlinedButton(
-                onClick = { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kithline", id)) },
+                onClick = {
+                    // Without a server the id alone is not enough to add someone.
+                    val copied = if (mine.serverless) link else id
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kithline", copied))
+                },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.con_copy_id)) }
+            ) { Text(stringResource(if (mine.serverless) R.string.con_copy_link else R.string.con_copy_id)) }
         }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.kithline.designsystem.RelaySettingsForm
 import app.kithline.designsystem.Screen
 import app.kithline.designsystem.ScrollColumn
 import app.kithline.designsystem.SwitchRow
@@ -46,17 +47,19 @@ import app.kithline.designsystem.R as DesignR
 @Composable
 fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    BackHandler(enabled = state.step == OnboardingStep.SERVER || state.step == OnboardingStep.PROFILE) { viewModel.back() }
+    val canGoBack = state.step in setOf(OnboardingStep.SERVER, OnboardingStep.PROFILE, OnboardingStep.RELAYS)
+    BackHandler(enabled = canGoBack) { viewModel.back() }
     val title = when (state.step) {
         OnboardingStep.LOADING, OnboardingStep.WELCOME -> R.string.onb_welcome_title
         OnboardingStep.SERVER -> R.string.onb_server_title
         OnboardingStep.PROFILE -> R.string.onb_profile_title
+        OnboardingStep.RELAYS -> R.string.onb_relays_title
         OnboardingStep.NUMBER -> R.string.onb_number_title
         OnboardingStep.SAFETY -> R.string.onb_safety_title
     }
     Screen(
         title = stringResource(title),
-        onBack = if (state.step == OnboardingStep.SERVER || state.step == OnboardingStep.PROFILE) viewModel::back else null,
+        onBack = if (canGoBack) viewModel::back else null,
     ) { modifier ->
         ScrollColumn(modifier, padding = 24.dp) {
             when (state.step) {
@@ -64,6 +67,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
                 OnboardingStep.WELCOME -> Welcome(viewModel)
                 OnboardingStep.SERVER -> Server(state, viewModel)
                 OnboardingStep.PROFILE -> Profile(state, viewModel)
+                OnboardingStep.RELAYS -> state.relays?.let { RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays) }
                 OnboardingStep.NUMBER -> Number(state, viewModel)
                 OnboardingStep.SAFETY -> Safety(state, viewModel)
             }
@@ -80,6 +84,7 @@ private fun Welcome(viewModel: OnboardingViewModel) {
     Text(stringResource(R.string.onb_welcome_body), style = MaterialTheme.typography.bodyLarge)
     Text(stringResource(R.string.onb_welcome_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
     Button(onClick = viewModel::start, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onb_get_started)) }
+    TextButton(onClick = viewModel::useOwnServer, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onb_own_server)) }
 }
 
 @Composable
@@ -109,7 +114,7 @@ private fun Server(state: OnboardingState, viewModel: OnboardingViewModel) {
 
 @Composable
 private fun Profile(state: OnboardingState, viewModel: OnboardingViewModel) {
-    Text(stringResource(R.string.onb_profile_body))
+    Text(stringResource(if (state.ownServer) R.string.onb_profile_body else R.string.onb_profile_body_relays))
     state.address?.let { address ->
         Text(stringResource(R.string.onb_server_confirmed, address.url), style = MaterialTheme.typography.bodySmall)
         Text(
@@ -136,6 +141,11 @@ private fun Profile(state: OnboardingState, viewModel: OnboardingViewModel) {
         stringResource(if (state.busy) R.string.onb_creating else R.string.onb_create),
         state.busy, state.name.isNotBlank(), viewModel::register,
     )
+    if (!state.ownServer) {
+        TextButton(onClick = viewModel::editRelays, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.onb_relays))
+        }
+    }
 }
 
 @Composable

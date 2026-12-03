@@ -30,6 +30,7 @@
     <string name="set_notifications_hidden">Neither</string>
     <string name="set_relay">Always relay calls</string>
     <string name="set_relay_summary">Hides your IP address from the person you call. Needs a relay (TURN) server and may lower quality.</string>
+    <string name="set_relay_needs">Needs a call relay. Add one under Connection first.</string>
     <string name="set_reset_keys">Reset encryption keys</string>
     <string name="set_reset_keys_confirm">New identity keys are created for this device. Every contact is warned that your safety number changed, and messages still on the way to you are lost.</string>
     <string name="set_reset_done">New keys published.</string>
@@ -52,6 +53,19 @@
     <string name="set_data">Data and storage</string>
     <string name="set_stay_connected">Stay connected in the background</string>
     <string name="set_stay_connected_summary">Receive messages and calls right away, with a permanent notification. Without it, Kithline checks about every 15 minutes while closed and calls ring only while the app is open.</string>
+    <string name="set_stay_connected_relays">Needed to receive messages, files and calls while the app is closed. A notification stays visible. Without it, messages are checked about every 15 minutes and calls ring only while Kithline is open.</string>
+    <string name="set_battery">Battery settings</string>
+    <string name="set_battery_summary">Some phones stop apps to save battery. If messages or calls arrive late, allow Kithline unrestricted battery use.</string>
+    <string name="set_connection">Connection</string>
+    <plurals name="set_connection_relays">
+        <item quantity="one">%1$d relay</item>
+        <item quantity="other">%1$d relays</item>
+    </plurals>
+    <string name="set_connection_turn">call relay added</string>
+    <string name="set_connection_no_turn">no call relay</string>
+    <string name="set_connection_saved">Saved.</string>
+    <string name="set_delete_relays_confirm">Your account and everything in Kithline on this phone are erased, and the relays are told the account is gone. This cannot be undone.</string>
+    <string name="set_delete_offline">No relay could be reached. Erase this phone anyway? Your contacts will not learn that the account is gone.</string>
     <string name="set_wifi_only">Transfer files on Wi-Fi only</string>
     <string name="set_storage">Encrypted files on this device</string>
     <string name="set_storage_value">Attachments %1$s · recordings %2$s</string>

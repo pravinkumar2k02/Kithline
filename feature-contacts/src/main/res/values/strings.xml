@@ -7,6 +7,10 @@
     <string name="con_by_id">Add by Kithline ID</string>
     <string name="con_id_field">KL-XXXXX-XXXXX-…</string>
     <string name="con_add">Add</string>
+    <string name="con_by_link">Add with a contact link</string>
+    <string name="con_link_field">Paste a kithline://add link</string>
+    <string name="con_needs_link">Add people with their QR code or their kithline://add link.</string>
+    <string name="con_copy_link">Copy link</string>
     <string name="con_scan">Scan a QR code</string>
     <string name="con_my_code">My QR code and ID</string>
     <string name="con_saved">Your contacts</string>
@@ -20,7 +24,7 @@
     <string name="con_invalid_id">That is not a valid Kithline ID.</string>
     <string name="con_own_account">That is your own account.</string>
     <string name="con_invalid_code">That is not a Kithline contact code.</string>
-    <string name="con_code_mismatch">Warning: the key in this code does not match the key the server gave. Do not trust this contact until you have checked in person.</string>
+    <string name="con_code_mismatch">Warning: the key in this code does not match the key published for this account. Do not trust this contact until you have checked in person.</string>
     <string name="con_code_title">Add contact</string>
     <string name="con_code_confirm">Add %1$s to your contacts?</string>
 

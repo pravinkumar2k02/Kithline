@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -205,6 +206,30 @@ class ConnectionService : Service() {
         val started = runCatching { ServiceCompat.startForeground(this, CONNECTION_ID, notification, type) }.isSuccess
         if (!started) stopSelf()
         return START_STICKY
+    }
+}
+
+/**
+ * Reconnects after the phone restarts or the app is updated, if the user asked to stay connected.
+ * Without this nothing would ring until the app was next opened.
+ */
+@AndroidEntryPoint
+class RestartReceiver : BroadcastReceiver() {
+    @Inject lateinit var preferences: AppPreferences
+    @Inject lateinit var repository: ChatRepository
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (preferences.current().stayConnected && repository.accountId().first() != null) {
+                    runCatching { ContextCompat.startForegroundService(context, Intent(context, ConnectionService::class.java)) }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

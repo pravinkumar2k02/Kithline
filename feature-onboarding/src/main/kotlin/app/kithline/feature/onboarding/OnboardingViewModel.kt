@@ -7,6 +7,7 @@ import app.kithline.common.PhoneNumbers
 import app.kithline.database.AppPreferences
 import app.kithline.designsystem.errorMessage
 import app.kithline.engine.KithlineEngine
+import app.kithline.engine.RelaySettings
 import app.kithline.protocol.ServerAddress
 import app.kithline.protocol.SetPhoneRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,10 +21,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class OnboardingStep { LOADING, WELCOME, SERVER, PROFILE, NUMBER, SAFETY }
+enum class OnboardingStep { LOADING, WELCOME, SERVER, PROFILE, RELAYS, NUMBER, SAFETY }
 
 data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.LOADING,
+    /** False for an account that uses public relays and no server, which is the usual way. */
+    val ownServer: Boolean = false,
+    /** Filled while the relay list is being edited. */
+    val relays: RelaySettings? = null,
     val server: String = "",
     val fingerprint: String = "",
     val address: ServerAddress? = null,
@@ -46,8 +51,14 @@ class OnboardingViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             // An account without finished onboarding means the app was closed after registering.
-            val registered = withContext(Dispatchers.IO) { engine.account != null }
-            mutable.update { it.copy(step = if (registered) OnboardingStep.NUMBER else OnboardingStep.WELCOME) }
+            val next = withContext(Dispatchers.IO) {
+                when {
+                    engine.account == null -> OnboardingStep.WELCOME
+                    engine.serverless -> OnboardingStep.SAFETY
+                    else -> OnboardingStep.NUMBER
+                }
+            }
+            mutable.update { it.copy(step = next) }
         }
     }
 
@@ -56,12 +67,27 @@ class OnboardingViewModel @Inject constructor(
     fun back() = mutable.update {
         when (it.step) {
             OnboardingStep.SERVER -> it.copy(step = OnboardingStep.WELCOME, error = null)
-            OnboardingStep.PROFILE -> it.copy(step = OnboardingStep.SERVER, error = null)
+            OnboardingStep.PROFILE -> it.copy(step = if (it.ownServer) OnboardingStep.SERVER else OnboardingStep.WELCOME, error = null)
+            OnboardingStep.RELAYS -> it.copy(step = OnboardingStep.PROFILE, error = null)
             else -> it
         }
     }
 
-    fun start() = mutable.update { it.copy(step = OnboardingStep.SERVER) }
+    fun start() = mutable.update { it.copy(step = OnboardingStep.PROFILE, ownServer = false, address = null, error = null) }
+
+    fun useOwnServer() = mutable.update { it.copy(step = OnboardingStep.SERVER, ownServer = true, error = null) }
+
+    fun editRelays() = work {
+        val current = engine.relaySettings()
+        mutable.update { it.copy(relays = current, step = OnboardingStep.RELAYS) }
+    }
+
+    fun relayProblem(settings: RelaySettings) = engine.relayProblem(settings)
+
+    fun saveRelays(settings: RelaySettings) = work {
+        engine.saveRelaySettings(settings)
+        mutable.update { it.copy(step = OnboardingStep.PROFILE) }
+    }
 
     fun serverScanned(text: String) {
         edit { it.copy(server = text, fingerprint = "") }
@@ -83,10 +109,20 @@ class OnboardingViewModel @Inject constructor(
 
     fun register() {
         val current = mutable.value
-        val address = current.address ?: return
         if (current.name.isBlank()) return
+        val device = current.deviceName.ifBlank { Build.MODEL }
+        if (!current.ownServer) {
+            work {
+                engine.registerWithoutServer(current.name, device)
+                // Without a server there is no other way for a call to arrive while the app is closed.
+                preferences.update { it.copy(stayConnected = true) }
+                mutable.update { it.copy(step = OnboardingStep.SAFETY) }
+            }
+            return
+        }
+        val address = current.address ?: return
         work {
-            engine.register(address, current.name, current.deviceName.ifBlank { Build.MODEL })
+            engine.register(address, current.name, device)
             mutable.update { it.copy(step = OnboardingStep.NUMBER) }
         }
     }
