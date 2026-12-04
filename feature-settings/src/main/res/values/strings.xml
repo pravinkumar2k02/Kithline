@@ -29,8 +29,8 @@
     <string name="set_notifications_sender">Name only</string>
     <string name="set_notifications_hidden">Neither</string>
     <string name="set_relay">Always relay calls</string>
-    <string name="set_relay_summary">Hides your IP address from the person you call. Needs a relay (TURN) server and may lower quality.</string>
-    <string name="set_relay_needs">Needs a call relay. Add one under Connection first.</string>
+    <string name="set_relay_summary">Hides your IP address from the person you call. Needs a call relay and may lower quality. Files over 2 MB are then not sent from phone to phone.</string>
+    <string name="set_relay_needs">Needs a call relay. Switch one on under Connection first.</string>
     <string name="set_reset_keys">Reset encryption keys</string>
     <string name="set_reset_keys_confirm">New identity keys are created for this device. Every contact is warned that your safety number changed, and messages still on the way to you are lost.</string>
     <string name="set_reset_done">New keys published.</string>
@@ -54,6 +54,8 @@
     <string name="set_stay_connected">Stay connected in the background</string>
     <string name="set_stay_connected_summary">Receive messages and calls right away, with a permanent notification. Without it, Kithline checks about every 15 minutes while closed and calls ring only while the app is open.</string>
     <string name="set_stay_connected_relays">Needed to receive messages, files and calls while the app is closed. A notification stays visible. Without it, messages are checked about every 15 minutes and calls ring only while Kithline is open.</string>
+    <string name="set_hide_notification">Hide the connection notification</string>
+    <string name="set_hide_notification_summary">Android shows a quiet notification while an app stays connected. To remove it, tap here and switch that category off. Messages and calls still arrive and still notify you.</string>
     <string name="set_battery">Battery settings</string>
     <string name="set_battery_summary">Some phones stop apps to save battery. If messages or calls arrive late, allow Kithline unrestricted battery use.</string>
     <string name="set_connection">Connection</string>
@@ -61,7 +63,8 @@
         <item quantity="one">%1$d relay</item>
         <item quantity="other">%1$d relays</item>
     </plurals>
-    <string name="set_connection_turn">call relay added</string>
+    <string name="set_connection_turn">call relay on</string>
+    <string name="set_connection_turn_off">call relay off</string>
     <string name="set_connection_no_turn">no call relay</string>
     <string name="set_connection_saved">Saved.</string>
     <string name="set_delete_relays_confirm">Your account and everything in Kithline on this phone are erased, and the relays are told the account is gone. This cannot be undone.</string>

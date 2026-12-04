@@ -40,13 +40,12 @@ class WebRtcDataLinks @Inject constructor(
     private val closing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun create(ice: IceConfig, onCandidate: (IceCandidateData) -> Unit): PeerLink {
-        val relayOnly = runBlocking { preferences.current().relayCallsOnly }
+        // A direct connection shows each phone the other's address, and the call relay is for calls only.
+        if (runBlocking { preferences.current().relayCallsOnly }) throw IOException("direct transfer is off while addresses are hidden")
         return try {
             val configuration = PeerConnection.RTCConfiguration(iceServers(ice)).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-                // Whoever hides their address in calls hides it here too.
-                if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
             }
             Link(calls.factory, configuration, onCandidate)
         } catch (e: LinkageError) {

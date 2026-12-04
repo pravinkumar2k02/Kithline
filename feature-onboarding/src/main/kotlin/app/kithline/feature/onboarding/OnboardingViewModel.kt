@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.kithline.common.PhoneNumbers
 import app.kithline.database.AppPreferences
 import app.kithline.designsystem.errorMessage
+import app.kithline.engine.ExpressTurn
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.RelaySettings
 import app.kithline.protocol.ServerAddress
@@ -21,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class OnboardingStep { LOADING, WELCOME, SERVER, PROFILE, RELAYS, NUMBER, SAFETY }
+enum class OnboardingStep { LOADING, WELCOME, SERVER, PROFILE, RELAYS, CALL_RELAY, NUMBER, SAFETY }
 
 data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.LOADING,
@@ -69,6 +70,7 @@ class OnboardingViewModel @Inject constructor(
             OnboardingStep.SERVER -> it.copy(step = OnboardingStep.WELCOME, error = null)
             OnboardingStep.PROFILE -> it.copy(step = if (it.ownServer) OnboardingStep.SERVER else OnboardingStep.WELCOME, error = null)
             OnboardingStep.RELAYS -> it.copy(step = OnboardingStep.PROFILE, error = null)
+            OnboardingStep.CALL_RELAY -> it.copy(step = OnboardingStep.RELAYS, error = null)
             else -> it
         }
     }
@@ -87,6 +89,14 @@ class OnboardingViewModel @Inject constructor(
     fun saveRelays(settings: RelaySettings) = work {
         engine.saveRelaySettings(settings)
         mutable.update { it.copy(step = OnboardingStep.PROFILE) }
+    }
+
+    fun setUpCallRelay() = mutable.update { it.copy(step = OnboardingStep.CALL_RELAY, error = null) }
+
+    fun useExpressTurn(username: String, password: String, servers: String) = work {
+        val settings = ExpressTurn.apply(engine.relaySettings(), username, password, servers) ?: return@work
+        engine.saveRelaySettings(settings)
+        mutable.update { it.copy(relays = settings, step = OnboardingStep.RELAYS) }
     }
 
     fun serverScanned(text: String) {

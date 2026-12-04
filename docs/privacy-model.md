@@ -16,7 +16,8 @@
   share yours.
 * **Local switches:** read receipts, typing indicators, notification content (default: name only),
   screen capture protection (default: on), app lock, relay-only calls, Wi-Fi-only transfers.
-* **Photos:** location tags are removed from picked JPEG, PNG and WebP images. Videos and other
+* **Photos:** photos taken with the camera, and large picked ones, are re-encoded, which drops all
+  their metadata; location tags are removed from other picked JPEG, PNG and WebP images. Videos and other
   files are sent as they are and may contain location or author metadata.
 * **Deletion:** delete for me; delete requests for everyone (honoured by honest clients);
   disappearing messages; view once; deleting the account erases the phone and tells the relays the

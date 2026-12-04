@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** The notification channel of the background connection, which Settings can offer to switch off. */
+const val CONNECTION_CHANNEL = "connection_quiet"
+
 private val AvatarColors = listOf(
     Color(0xFF5B4B9E), Color(0xFF00696E), Color(0xFF8C4A2F), Color(0xFF3E6837), Color(0xFF8B418F), Color(0xFF2F6690),
 )

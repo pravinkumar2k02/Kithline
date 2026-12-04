@@ -13,7 +13,8 @@ and the Triple Ratchet). Free software under the GNU AGPL v3.
 * One-to-one and group chat (up to 32): text, replies, reactions, edits, delete for everyone,
   forwarding, read and delivery receipts, disappearing messages, view-once media, search, starred,
   pinned and archived chats.
-* Encrypted photos, videos, documents and voice notes, sent straight from phone to phone.
+* Encrypted photos (also straight from the camera), videos, documents and voice messages. Up to 2 MB
+  they wait on the relays until collected; larger ones go straight from phone to phone.
 * Voice and video calls, one-to-one or in a group (8 in audio, 4 in video), phone to phone, with a
   security code to compare. Screen sharing in one-to-one video calls.
 * Call recording only after everyone agrees, with a permanent indicator and a spoken notice.
@@ -25,9 +26,9 @@ included.
 
 ## How it works without a server
 
-Free public relays (Nostr) carry encrypted messages and call setup, and hold messages while the
-other phone is offline. Calls and files go directly between the phones over mobile data or Wi-Fi.
-Relays cannot read anything, but they can see IP addresses, timing and sizes.
+Free public relays (Nostr) carry encrypted messages, call setup and files up to 2 MB, and hold them
+while the other phone is offline. Calls and larger files go directly between the phones over mobile
+data or Wi-Fi. Relays cannot read anything, but they can see IP addresses, timing and sizes.
 
 ## Try it
 
@@ -36,10 +37,12 @@ Relays cannot read anything, but they can see IP addresses, timing and sizes.
 2. On each: **Get started**, choose a name.
 3. Add each other: one shows **My QR code**, the other scans it (or send the link).
 4. Keep **Stay connected in the background** on (the default), and if messages arrive late, allow
-   Kithline unrestricted battery use.
+   Kithline unrestricted battery use. Android shows a quiet notification for this; **Settings > Hide
+   the connection notification** leads to its switch.
 
-Some mobile and office networks block direct connections. If calls or files fail, sign up with a
-TURN provider (several have a free tier) and enter its details under **Settings > Connection**.
+Some mobile and office networks block direct calls. If calls show "Reconnecting", open **Settings >
+Connection** and switch on **Use a call relay**: ExpressTURN's own sign-up page opens in the app, and
+after signing in one tap takes over your free credentials. Only calls use it.
 
 ### With your own server (optional)
 

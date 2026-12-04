@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only place another app may write to: the camera puts a photo here, which is erased once taken in. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

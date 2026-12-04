@@ -41,6 +41,7 @@ import org.junit.rules.Timeout
 
 private const val MESSAGE_KIND = 4944
 private const val BUNDLE_KIND = 30078
+private const val CHUNK_KIND = 4946
 
 /** Two or three real clients with no server at all: only a relay that must learn nothing. */
 class RelayTest {
@@ -295,7 +296,7 @@ class RelayTest {
         val (alice, bob) = pair()
         alice.connect()
         bob.connect()
-        val bytes = "PLAINTEXT-MARKER".toByteArray() + Random(1).nextBytes(300_000)
+        val bytes = "PLAINTEXT-MARKER".toByteArray() + Random(1).nextBytes(2_500_000)
         val preview = Random(2).nextBytes(4000)
         val id = sendFile(alice, bob, bytes, preview)
 
@@ -305,8 +306,8 @@ class RelayTest {
         await("download") { bob.status(alice, id) == TransferStatus.DONE }
         assertArrayEquals(bytes, runBlocking { bob.engine.transfers.open(alice.id, id) }.readBytes())
         assertTrue(peers.candidatesReceived.get() > 0)
-        // The relay carried the negotiation, never the file.
-        assertTrue(relay.seen().sumOf { it.content.length } < bytes.size)
+        // A file this large is never left on a relay, which carries only the negotiation.
+        assertTrue(relay.seen().sumOf { it.content.length } < bytes.size / 2)
     }
 
     @Test
@@ -314,7 +315,7 @@ class RelayTest {
         val (alice, bob) = pair()
         alice.connect()
         bob.connect()
-        val bytes = Random(3).nextBytes(600_000)
+        val bytes = Random(3).nextBytes(3_000_000)
         val id = sendFile(alice, bob, bytes)
         await("message") { bob.chats.message(alice.id, id) != null }
 
@@ -339,7 +340,7 @@ class RelayTest {
         alice.connect()
         bob.connect()
         carol.connect()
-        val id = sendFile(alice, bob, Random(4).nextBytes(5000))
+        val id = sendFile(alice, bob, Random(4).nextBytes(2_500_000))
         await("message") { bob.chats.message(alice.id, id) != null }
         val pointer = (bob.chats.message(alice.id, id)!!.content as Content.File).attachment
 
@@ -351,6 +352,89 @@ class RelayTest {
         alice.engine.messenger.deleteForMe(bob.id, id)
         bob.engine.transfers.resume(alice.id, id)
         await("gone") { bob.status(alice, id) == TransferStatus.FAILED }
+    }
+
+    @Test
+    fun aSmallFileWaitsOnTheRelayForARecipientWhoIsAway() {
+        val (alice, bob) = pair()
+        val bytes = "PLAINTEXT-MARKER".toByteArray() + Random(11).nextBytes(500_000)
+        val preview = Random(12).nextBytes(30_000)
+        val id = sendFile(alice, bob, bytes, preview)
+        assertEquals(TransferStatus.DONE, alice.status(bob, id))
+        // The sender's app is closed from here on, and the two never connect to each other.
+        bob.sync()
+        bob.engine.transfers.resume(alice.id, id)
+        await("download") { bob.status(alice, id) == TransferStatus.DONE }
+        assertArrayEquals(bytes, runBlocking { bob.engine.transfers.open(alice.id, id) }.readBytes())
+        await("preview") { bob.chats.message(alice.id, id)!!.attachment!!.previewPath != null }
+        assertArrayEquals(preview, runBlocking { bob.engine.transfers.open(alice.id, id, preview = true) }.readBytes())
+        assertEquals(0L, peers.delivered.get())
+        val pieces = relay.stored().filter { it.kind == CHUNK_KIND }
+        assertTrue(pieces.size > 10)
+        // Pieces are ciphertext under one-time keys, none large enough to be refused.
+        assertTrue(pieces.all { it.content.length < 70_000 && it.tag("expiration") != null })
+        assertEquals(pieces.size, pieces.map { it.pubkey }.toSet().size)
+        assertTrue(pieces.none { String(it.content.fromBase64(), Charsets.ISO_8859_1).contains("PLAINTEXT-MARKER") })
+    }
+
+    @Test
+    fun aPieceTheRelaysLostOrChangedIsFetchedFromTheSenderInstead() {
+        val (alice, bob) = pair()
+        val bytes = Random(13).nextBytes(200_000)
+        val id = sendFile(alice, bob, bytes)
+        relay.forget { it.kind == CHUNK_KIND && it.content.length < 60_000 }
+        alice.connect()
+        bob.connect()
+        await("message") { bob.chats.message(alice.id, id) != null }
+        bob.engine.transfers.resume(alice.id, id)
+        await("download") { bob.status(alice, id) == TransferStatus.DONE }
+        assertArrayEquals(bytes, runBlocking { bob.engine.transfers.open(alice.id, id) }.readBytes())
+        assertTrue(peers.delivered.get() > 0)
+    }
+
+    @Test
+    fun theCallRelayIsUsedForCallsOnlyAndSwitchingItOffKeepsItsDetails() {
+        val (alice, bob) = pair()
+        for (client in listOf(alice, bob)) {
+            client.engine.saveRelaySettings(
+                RelaySettings(relays = listOf(relay.url), turnUrl = "turn:relay.example:3478", turnUser = "u", turnPassword = "p"),
+            )
+        }
+        fun addresses(ice: List<app.kithline.protocol.IceServer>) = ice.flatMap { it.urls }
+        assertTrue("turn:relay.example:3478" in addresses(runBlocking { alice.engine.api.iceConfig() }.servers))
+
+        alice.connect()
+        bob.connect()
+        val id = sendFile(alice, bob, Random(14).nextBytes(2_500_000))
+        await("message") { bob.chats.message(alice.id, id) != null }
+        bob.engine.transfers.resume(alice.id, id)
+        await("download") { bob.status(alice, id) == TransferStatus.DONE }
+        assertTrue(peers.configurations.isNotEmpty())
+        assertTrue(peers.configurations.all { config -> addresses(config.servers).none { it.startsWith("turn") } })
+        assertTrue(peers.configurations.all { config -> addresses(config.servers).any { it.startsWith("stun") } })
+
+        val off = alice.engine.relaySettings().copy(turnEnabled = false)
+        alice.engine.saveRelaySettings(off)
+        assertEquals("turn:relay.example:3478", alice.engine.relaySettings().turnUrl)
+        assertEquals("p", alice.engine.relaySettings().turnPassword)
+        assertTrue(addresses(runBlocking { alice.engine.api.iceConfig() }.servers).none { it.startsWith("turn") })
+    }
+
+    @Test
+    fun expressTurnCredentialsBecomeCallRelaySettings() {
+        val base = RelaySettings(turnEnabled = false)
+        val applied = ExpressTurn.apply(base, " user1 ", "secret", "free.expressturn.com:3478")!!
+        assertEquals(listOf("turn:free.expressturn.com:3478", "turn:free.expressturn.com:3478?transport=tcp"), applied.callRelays)
+        assertEquals("user1", applied.turnUser)
+        assertTrue(applied.usesCallRelay)
+        assertEquals(null, client("Alice").engine.relayProblem(applied.copy(relays = listOf(relay.url))))
+        assertEquals(null, ExpressTurn.apply(base, "", "secret", ""))
+        // A page cannot point calls anywhere else.
+        assertTrue(ExpressTurn.apply(base, "u", "p", "turn:evil.example:3478")!!.callRelays.all { "free.expressturn.com" in it })
+        assertTrue(ExpressTurn.isOwnPage("https://www.expressturn.com/#dashboard"))
+        for (other in listOf("http://www.expressturn.com/", "https://expressturn.com.evil.example/", "https://evilexpressturn.com/", "javascript:alert(1)")) {
+            assertFalse(other, ExpressTurn.isOwnPage(other))
+        }
     }
 
     @Test

@@ -90,6 +90,11 @@ class TestRelay(port: Int = 0, host: String = "127.0.0.1") : AutoCloseable {
     /** Stores and forwards an event without any check, as a hostile relay could. */
     fun inject(event: NostrEvent) = accept(event)
 
+    /** Loses events, as a relay with limited room does. */
+    fun forget(matching: (NostrEvent) -> Boolean) {
+        synchronized(lock) { events.removeAll(matching) }
+    }
+
     fun dropConnections() {
         peers.toList().forEach { it.outgoing.close() }
     }

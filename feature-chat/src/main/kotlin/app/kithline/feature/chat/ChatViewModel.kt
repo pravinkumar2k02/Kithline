@@ -54,6 +54,8 @@ data class Composer(
     val replyTo: Message? = null,
     val editing: Message? = null,
     val recordingMillis: Long? = null,
+    /** The record button is being held down; letting go sends. */
+    val holding: Boolean = false,
 )
 
 data class Playback(val messageId: String, val playing: Boolean, val position: Long, val duration: Long, val speed: Float)
@@ -219,7 +221,26 @@ class ChatViewModel @Inject constructor(
         engine.transfers.sendFile(conversationId, file, viewOnce = viewOnce, replyToId = replyTo)
     }
 
-    fun startVoice() {
+    // --- Camera ---
+
+    /** An empty file for the camera to fill. */
+    fun newPhotoFile(): File = preparer.newCaptureFile()
+
+    fun sendPhoto(path: String) {
+        val replyTo = mutableComposer.value.replyTo?.id
+        mutableComposer.update { it.copy(replyTo = null) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { send(preparer.prepareCapture(File(path)), false, replyTo) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice.value = R.string.chat_attach_failed
+            }
+        }
+    }
+
+    fun startVoice(hold: Boolean) {
         try {
             stopPlayback()
             recorder.start(preparer.newVoiceFile())
@@ -227,7 +248,7 @@ class ChatViewModel @Inject constructor(
             notice.value = R.string.chat_attach_failed
             return
         }
-        mutableComposer.update { it.copy(recordingMillis = 0) }
+        mutableComposer.update { it.copy(recordingMillis = 0, holding = hold) }
         recordingTicker = viewModelScope.launch {
             while (isActive) {
                 delay(100)
@@ -239,12 +260,16 @@ class ChatViewModel @Inject constructor(
 
     fun finishVoice(send: Boolean) {
         recordingTicker?.cancel()
-        mutableComposer.update { it.copy(recordingMillis = null) }
+        mutableComposer.update { it.copy(recordingMillis = null, holding = false) }
         if (!send) {
             recorder.cancel()
             return
         }
-        val note = recorder.finish() ?: return
+        val note = recorder.finish()
+        if (note == null) {
+            notice.value = R.string.chat_record_short
+            return
+        }
         io { send(note, false, null) }
     }
 

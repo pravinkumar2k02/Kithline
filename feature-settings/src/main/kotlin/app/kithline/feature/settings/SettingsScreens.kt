@@ -44,9 +44,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kithline.common.AccountIds
 import app.kithline.database.NotificationDetail
 import app.kithline.designsystem.ActionRow
+import app.kithline.designsystem.CONNECTION_CHANNEL
 import app.kithline.designsystem.Avatar
 import app.kithline.designsystem.ConfirmDialog
 import app.kithline.designsystem.EmptyState
+import app.kithline.designsystem.ExpressTurnScreen
 import app.kithline.designsystem.RelaySettingsForm
 import app.kithline.designsystem.Screen
 import app.kithline.designsystem.ScrollColumn
@@ -145,7 +147,7 @@ fun SettingsScreen(
                     checked = app.appLock, enabled = lockAvailable || app.appLock,
                 ) { on -> viewModel.updateApp { it.copy(appLock = on) } }
                 ActionRow(stringResource(R.string.set_notifications), stringResource(notificationLabel(app.notificationDetail))) { notificationDialog = true }
-                val needsRelay = state.serverless && state.relays?.callRelays.isNullOrEmpty()
+                val needsRelay = state.serverless && state.relays?.usesCallRelay != true
                 SwitchRow(
                     stringResource(R.string.set_relay),
                     stringResource(if (needsRelay) R.string.set_relay_needs else R.string.set_relay_summary),
@@ -161,6 +163,13 @@ fun SettingsScreen(
                     stringResource(if (state.serverless) R.string.set_stay_connected_relays else R.string.set_stay_connected_summary),
                     checked = app.stayConnected,
                 ) { on -> viewModel.updateApp { it.copy(stayConnected = on) } }
+                ActionRow(stringResource(R.string.set_hide_notification), stringResource(R.string.set_hide_notification_summary)) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, CONNECTION_CHANNEL),
+                    )
+                }
                 ActionRow(stringResource(R.string.set_battery), stringResource(R.string.set_battery_summary)) {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
@@ -181,7 +190,13 @@ fun SettingsScreen(
                     ActionRow(
                         stringResource(R.string.set_connection),
                         pluralStringResource(R.plurals.set_connection_relays, relays.relays.size, relays.relays.size) + " · " +
-                            stringResource(if (relays.callRelays.isEmpty()) R.string.set_connection_no_turn else R.string.set_connection_turn),
+                            stringResource(
+                                when {
+                                    relays.callRelays.isEmpty() -> R.string.set_connection_no_turn
+                                    relays.turnEnabled -> R.string.set_connection_turn
+                                    else -> R.string.set_connection_turn_off
+                                },
+                            ),
                         onClick = onConnection,
                     )
                 } else {
@@ -289,6 +304,7 @@ fun ConnectionScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltView
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    var signingUp by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.load() }
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -296,9 +312,16 @@ fun ConnectionScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltView
             snackbar.showSnackbar(context.getString(it))
         }
     }
+    if (signingUp) {
+        ExpressTurnScreen(onBack = { signingUp = false }) { username, password, servers ->
+            signingUp = false
+            viewModel.useExpressTurn(username, password, servers)
+        }
+        return
+    }
     Screen(stringResource(R.string.set_connection), onBack = onBack, snackbar = snackbar) { modifier ->
         ScrollColumn(modifier) {
-            state.relays?.let { RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays) }
+            state.relays?.let { RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays) { signingUp = true } }
         }
     }
 }

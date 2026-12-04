@@ -89,10 +89,15 @@ flowchart LR
    code needs no directory, and nobody can publish keys under another's id.
 3. **Messages are libsignal ciphertext inside a sealed, signed envelope**, posted under a key used
    once, so that a stored event names its recipient but neither sender nor content.
-4. **Calls need only STUN.** Public STUN servers tell each phone its own address. TURN is optional
-   and supplied by the user, because no free relay service can be built in without an account.
-5. **Files travel directly** over a WebRTC data channel negotiated inside the encrypted session.
-   Both apps must be running; an interrupted transfer resumes.
+4. **Calls need only STUN where networks allow.** Public STUN servers tell each phone its own
+   address. Otherwise the user adds a TURN relay. Each person has their own account: the app opens
+   ExpressTURN's own sign-up page and copies the credentials shown afterwards. It does not create
+   accounts for anyone, because the provider offers no way for an app to do so.
+5. **Small files wait on the relays, large ones travel directly.** From 0.3.0 ciphertext up to
+   2 MB is left on the relays in pieces, so photos and voice messages arrive on any network and
+   while the other phone is away. Larger files use a WebRTC data channel, need both apps running,
+   and never use the call relay, whose free allowance the owner wants kept for calls. This leans
+   harder on free public relays, which may limit or refuse it.
 6. **Groups are pairwise.** Each group message is encrypted once per member over the one-to-one
    sessions. The brief suggested sender keys; their one advantage is that a server can copy a single
    ciphertext to everyone, and here there is no server to do that. Pairwise sessions keep forward

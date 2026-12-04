@@ -407,12 +407,30 @@ class Transfers(
         }
     }
 
+    /** The file as left on the relays, if it is all there and is what the sender described. */
+    private suspend fun storedCopy(pointer: AttachmentPointer): ByteArray? {
+        val bytes = try {
+            ctx.api.fetchStored(pointer.attachmentId, pointer.cipherSize)
+        } catch (_: NetworkFailure) {
+            null
+        } ?: return null
+        // A relay could hand out anything; whatever does not match is ignored.
+        return bytes.takeIf { Bytes.sha256(it).toHex() == pointer.cipherSha256 }
+    }
+
     /** Downloads ciphertext into [part], continuing where it stopped, then checks its hash. */
     private suspend fun fetch(from: String, pointer: AttachmentPointer, part: File, target: File, progress: (Long) -> Unit) {
         if (pointer.cipherSize <= 0 || pointer.cipherSize > 2 * Limits.DEFAULT_MAX_ATTACHMENT_BYTES) throw CorruptDownload()
         if (target.isFile && target.length() == pointer.cipherSize) return
         ctx.files.attachments.mkdirs()
         if (part.length() > pointer.cipherSize) part.delete()
+        // Small files wait on the relays, whatever networks the two phones are on.
+        if (part.length() < pointer.cipherSize && ctx.api.serverless) {
+            storedCopy(pointer)?.let {
+                part.writeBytes(it)
+                progress(it.size.toLong())
+            }
+        }
         if (part.length() < pointer.cipherSize && ctx.api.serverless) {
             val direct = peerFiles ?: throw NetworkFailure(IOException("direct transfer unavailable"))
             var total = part.length()

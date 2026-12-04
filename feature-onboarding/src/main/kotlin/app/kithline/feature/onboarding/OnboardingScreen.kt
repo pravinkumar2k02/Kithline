@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.kithline.designsystem.ExpressTurnScreen
 import app.kithline.designsystem.RelaySettingsForm
 import app.kithline.designsystem.Screen
 import app.kithline.designsystem.ScrollColumn
@@ -49,11 +50,15 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val canGoBack = state.step in setOf(OnboardingStep.SERVER, OnboardingStep.PROFILE, OnboardingStep.RELAYS)
     BackHandler(enabled = canGoBack) { viewModel.back() }
+    if (state.step == OnboardingStep.CALL_RELAY) {
+        ExpressTurnScreen(onBack = viewModel::back, onCredentials = viewModel::useExpressTurn)
+        return
+    }
     val title = when (state.step) {
         OnboardingStep.LOADING, OnboardingStep.WELCOME -> R.string.onb_welcome_title
         OnboardingStep.SERVER -> R.string.onb_server_title
         OnboardingStep.PROFILE -> R.string.onb_profile_title
-        OnboardingStep.RELAYS -> R.string.onb_relays_title
+        OnboardingStep.RELAYS, OnboardingStep.CALL_RELAY -> R.string.onb_relays_title
         OnboardingStep.NUMBER -> R.string.onb_number_title
         OnboardingStep.SAFETY -> R.string.onb_safety_title
     }
@@ -67,7 +72,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
                 OnboardingStep.WELCOME -> Welcome(viewModel)
                 OnboardingStep.SERVER -> Server(state, viewModel)
                 OnboardingStep.PROFILE -> Profile(state, viewModel)
-                OnboardingStep.RELAYS -> state.relays?.let { RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays) }
+                OnboardingStep.RELAYS -> state.relays?.let {
+                    RelaySettingsForm(it, viewModel::relayProblem, viewModel::saveRelays, viewModel::setUpCallRelay)
+                }
+                OnboardingStep.CALL_RELAY -> Unit
                 OnboardingStep.NUMBER -> Number(state, viewModel)
                 OnboardingStep.SAFETY -> Safety(state, viewModel)
             }

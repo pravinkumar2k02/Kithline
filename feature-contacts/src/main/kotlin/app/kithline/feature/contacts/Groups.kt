@@ -50,6 +50,7 @@ import app.kithline.designsystem.ConfirmDialog
 import app.kithline.designsystem.Screen
 import app.kithline.designsystem.SectionTitle
 import app.kithline.designsystem.errorMessage
+import app.kithline.designsystem.rememberKeyboardDismisser
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.MAX_GROUP_MEMBERS
 import app.kithline.engine.MAX_GROUP_NAME
@@ -275,12 +276,16 @@ fun GroupScreen(onBack: () -> Unit, onContact: (String) -> Unit, onDeleted: () -
             item {
                 if (admin) {
                     var name by rememberSaveable(current.name) { mutableStateOf(current.name) }
+                    val hideKeyboard = rememberKeyboardDismisser()
                     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             name, { name = it.take(MAX_GROUP_NAME) }, label = { Text(stringResource(R.string.con_group_name)) },
                             singleLine = true, modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { viewModel.rename(name) }, enabled = name.isNotBlank() && name != current.name) {
+                        TextButton(onClick = {
+                            hideKeyboard()
+                            viewModel.rename(name)
+                        }, enabled = name.isNotBlank() && name != current.name) {
                             Text(stringResource(R.string.con_save))
                         }
                     }

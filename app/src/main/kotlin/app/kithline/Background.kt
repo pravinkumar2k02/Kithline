@@ -39,6 +39,7 @@ import app.kithline.engine.KithlineEngine
 import app.kithline.engine.previewOf
 import app.kithline.model.ConversationKind
 import app.kithline.network.NetworkFailure
+import app.kithline.designsystem.CONNECTION_CHANNEL
 import app.kithline.designsystem.R as DesignR
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -62,7 +63,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val CHANNEL_MESSAGES = "messages"
-private const val CHANNEL_CONNECTION = "connection"
+private const val OLD_CHANNEL_CONNECTION = "connection"
 private const val CONNECTION_ID = 7
 private const val SYNC_WORK = "sync"
 private const val BACKGROUND_GRACE_MS = 30_000L
@@ -208,12 +209,17 @@ class ConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, CHANNEL_CONNECTION)
+        val notification = NotificationCompat.Builder(this, CONNECTION_CHANNEL)
             .setSmallIcon(DesignR.drawable.ic_kithline_mark)
             .setContentTitle(getString(R.string.notify_connection_title))
             .setContentText(getString(R.string.notify_connection_text))
             .setContentIntent(open)
             .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         val started = runCatching { ServiceCompat.startForeground(this, CONNECTION_ID, notification, type) }.isSuccess
@@ -259,9 +265,15 @@ class Notifier @Inject constructor(
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_MESSAGES, context.getString(R.string.notify_channel_messages), NotificationManager.IMPORTANCE_HIGH),
         )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_CONNECTION, context.getString(R.string.notify_channel_connection), NotificationManager.IMPORTANCE_MIN),
-        )
+        // "Low" is silent. "Minimum" is not allowed for a running service: Android answers it with a
+        // louder notice of its own.
+        val connection = NotificationChannel(CONNECTION_CHANNEL, context.getString(R.string.notify_channel_connection), NotificationManager.IMPORTANCE_LOW)
+        connection.setSound(null, null)
+        connection.enableVibration(false)
+        connection.setShowBadge(false)
+        connection.lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+        manager.createNotificationChannel(connection)
+        manager.deleteNotificationChannel(OLD_CHANNEL_CONNECTION)
     }
 
     private fun allowed() = Build.VERSION.SDK_INT < 33 ||

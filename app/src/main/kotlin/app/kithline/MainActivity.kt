@@ -9,6 +9,7 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -27,11 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -53,6 +56,12 @@ data class Destination(val conversation: String? = null, val contactCode: String
 
 private enum class Root { LOADING, ONBOARDING, MAIN }
 
+/** Whether the app is locked. It outlives the screen, which is rebuilt when the phone is turned. */
+class LockState : ViewModel() {
+    val locked = mutableStateOf<Boolean?>(null)
+    var stoppedAt = 0L
+}
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var preferences: AppPreferences
@@ -60,9 +69,8 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var foreground: ForegroundState
     @Inject lateinit var notifier: Notifier
 
-    private val locked = mutableStateOf<Boolean?>(null)
+    private val lock by viewModels<LockState>()
     private val destination = mutableStateOf<Destination?>(null)
-    private var stoppedAt = 0L
     private var prompting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,10 +87,10 @@ class MainActivity : FragmentActivity() {
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
-                    val away = stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > LOCK_GRACE_MS
-                    if (locked.value == null || away) locked.value = settings.appLock
-                    if (!settings.appLock) locked.value = false
-                    stoppedAt = 0
+                    val away = lock.stoppedAt > 0 && SystemClock.elapsedRealtime() - lock.stoppedAt > LOCK_GRACE_MS
+                    if (lock.locked.value == null || away) lock.locked.value = settings.appLock
+                    if (!settings.appLock) lock.locked.value = false
+                    lock.stoppedAt = 0
                 }
             }
         }
@@ -93,11 +101,14 @@ class MainActivity : FragmentActivity() {
             KithlineTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val state by root.collectAsStateWithLifecycle(Root.LOADING)
+                    // Keeps where the user was, and any photo or file still on its way back to
+                    // that screen, while the lock screen is in front.
+                    val screens = rememberSaveableStateHolder()
                     when {
-                        locked.value == null || state == Root.LOADING -> Unit
-                        locked.value == true -> LockScreen(::unlock)
+                        lock.locked.value == null || state == Root.LOADING -> Unit
+                        lock.locked.value == true -> LockScreen(::unlock)
                         state == Root.ONBOARDING -> OnboardingScreen()
-                        else -> {
+                        else -> screens.SaveableStateProvider("main") {
                             AskForNotifications()
                             MainNavigation(
                                 destination = destination.value,
@@ -128,7 +139,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) stoppedAt = SystemClock.elapsedRealtime()
+        if (!isChangingConfigurations) lock.stoppedAt = SystemClock.elapsedRealtime()
     }
 
     private fun unlock() {
@@ -139,13 +150,13 @@ class MainActivity : FragmentActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     prompting = false
-                    locked.value = false
+                    lock.locked.value = false
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     prompting = false
                     // The screen lock was removed from the device: there is nothing left to ask for.
-                    if (errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL) locked.value = false
+                    if (errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL) lock.locked.value = false
                 }
             },
         )

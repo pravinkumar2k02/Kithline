@@ -9,6 +9,8 @@ import app.kithline.database.AppPreferences
 import app.kithline.database.AppSettings
 import app.kithline.database.ChatRepository
 import app.kithline.designsystem.errorMessage
+import app.kithline.designsystem.forgetWebSignIns
+import app.kithline.engine.ExpressTurn
 import app.kithline.engine.FileArea
 import app.kithline.engine.KithlineEngine
 import app.kithline.engine.RelaySettings
@@ -134,10 +136,17 @@ class SettingsViewModel @Inject constructor(
 
     fun relayProblem(settings: RelaySettings) = engine.relayProblem(settings)
 
-    fun saveRelays(settings: RelaySettings) = work(R.string.set_connection_saved) {
+    fun saveRelays(settings: RelaySettings) = work(R.string.set_connection_saved) { store(settings) }
+
+    /** Takes over the credentials the user's own ExpressTURN account page showed. */
+    fun useExpressTurn(username: String, password: String, servers: String) = work(R.string.set_connection_saved) {
+        ExpressTurn.apply(engine.relaySettings(), username, password, servers)?.let { store(it) }
+    }
+
+    private suspend fun store(settings: RelaySettings) {
         engine.saveRelaySettings(settings)
         // "Always relay" without a call relay would stop every call.
-        if (settings.callRelays.isEmpty()) preferences.update { it.copy(relayCallsOnly = false) }
+        if (!settings.usesCallRelay) preferences.update { it.copy(relayCallsOnly = false) }
         mutable.update { it.copy(relays = settings) }
     }
 
@@ -160,15 +169,19 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun eraseOffline() = work {
-        engine.wipe()
-        preferences.update { AppSettings() }
+    fun eraseOffline() {
+        forgetWebSignIns()
+        work {
+            engine.wipe()
+            preferences.update { AppSettings() }
+        }
     }
 
     fun deleteAccount() {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { engine.deleteAccount() }
+                forgetWebSignIns()
                 preferences.update { AppSettings() }
             } catch (e: CancellationException) {
                 throw e

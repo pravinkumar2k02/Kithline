@@ -8,6 +8,7 @@ import app.kithline.model.Message
 import app.kithline.network.ApiFailure
 import app.kithline.network.NetworkFailure
 import app.kithline.protocol.IceConfig
+import app.kithline.protocol.IceServer
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -69,6 +70,16 @@ class PeerFiles(
     private val fetching = ConcurrentHashMap<String, Exchange>()
     private val serving = ConcurrentHashMap<String, Exchange>()
 
+    /** Files never go through a call relay: its allowance is for calls. Only address discovery is used. */
+    private suspend fun directOnly(): IceConfig {
+        val config = ctx.api.iceConfig()
+        val servers = config.servers.mapNotNull { server ->
+            val urls = server.urls.filterNot { it.startsWith("turn") }
+            if (urls.isEmpty()) null else IceServer(urls)
+        }
+        return config.copy(servers = servers)
+    }
+
     private suspend fun send(peer: String, signal: FileSignal) {
         val id = ctx.newId()
         delivery.deliver(peer, messenger.plaintext(peer, Content.FileLink(signal), id), urgent = true, ttlSeconds = SIGNAL_TTL_SECONDS, clientMessageId = id)
@@ -120,7 +131,7 @@ class PeerFiles(
                 }
                 found
             } ?: throw NetworkFailure(IOException("the contact's phone did not answer"))
-            val created = factory.create(ctx.api.iceConfig(), collect)
+            val created = factory.create(directOnly(), collect)
             link = created
             val answer = created.acceptOffer(offer.sdp)
             send(peer, FileSignal.Answer(transferId, answer))
@@ -199,7 +210,7 @@ class PeerFiles(
         var forwarding: kotlinx.coroutines.Job? = null
         var consuming: kotlinx.coroutines.Job? = null
         try {
-            val created = factory.create(ctx.api.iceConfig(), collect)
+            val created = factory.create(directOnly(), collect)
             link = created
             val offer = created.createOffer()
             send(exchange.peer, FileSignal.Offer(request.transferId, offer))

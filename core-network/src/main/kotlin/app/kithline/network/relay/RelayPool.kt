@@ -246,21 +246,36 @@ class RelayPool(
         }
     }
 
-    /** One-off lookup: stored events matching [filters] from whichever relays answer. */
-    suspend fun query(filters: List<NostrFilter>): List<NostrEvent> {
+    /**
+     * One-off lookup: stored events matching [filters] from whichever relays answer. After the first
+     * relay has finished, the others get [patienceMillis]; nobody is waited for once [enough] is true.
+     */
+    suspend fun query(
+        filters: List<NostrFilter>,
+        timeoutMillis: Long = QUERY_TIMEOUT_MS,
+        patienceMillis: Long = STRAGGLER_MS,
+        enough: (Collection<NostrEvent>) -> Boolean = { false },
+    ): List<NostrEvent> {
         if (outbound.isEmpty()) throw NetworkFailure(IOException("no relays configured"))
         val found = ConcurrentHashMap<String, NostrEvent>()
         val answered = AtomicInteger()
         val first = CompletableDeferred<Unit>()
+        val satisfied = CompletableDeferred<Unit>()
         coroutineScope {
             val remaining = AtomicInteger(outbound.size)
             val jobs = outbound.map { link ->
                 async {
                     try {
-                        withTimeoutOrNull(QUERY_TIMEOUT_MS) {
+                        withTimeoutOrNull(timeoutMillis) {
                             link.subscribe(filters).collect { message ->
                                 when (message) {
-                                    is LinkMessage.Event -> found[message.event.id] = message.event
+                                    is LinkMessage.Event -> {
+                                        found[message.event.id] = message.event
+                                        if (enough(found.values)) {
+                                            satisfied.complete(Unit)
+                                            first.complete(Unit)
+                                        }
+                                    }
                                     LinkMessage.Stored -> throw Answered()
                                 }
                             }
@@ -276,10 +291,12 @@ class RelayPool(
                 }
             }
             first.await()
-            withTimeoutOrNull(STRAGGLER_MS) { jobs.forEach { it.join() } }
+            withTimeoutOrNull(patienceMillis) {
+                while (!satisfied.isCompleted && jobs.any { it.isActive }) delay(50)
+            }
             jobs.forEach { it.cancel() }
         }
-        if (answered.get() == 0) throw NetworkFailure(IOException("no relay answered"))
+        if (answered.get() == 0 && !satisfied.isCompleted) throw NetworkFailure(IOException("no relay answered"))
         return found.values.toList()
     }
 

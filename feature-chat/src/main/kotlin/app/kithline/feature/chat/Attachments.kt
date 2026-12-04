@@ -23,6 +23,11 @@ import java.util.UUID
 private const val THUMBNAIL_EDGE = 200
 private const val THUMBNAIL_MAX_BYTES = 24 * 1024
 private const val PREVIEW_EDGE = 1280
+private const val SHARE_EDGE = 2048
+// Photos are kept under this, so that they can wait on the relays and arrive on any network.
+private const val SHARE_BYTES = 1_800_000L
+private const val STALE_CAPTURE_MS = 24L * 60 * 60 * 1000
+private val RECODABLE = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 
 private val LOCATION_TAGS = listOf(
     ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
@@ -60,14 +65,27 @@ class AttachmentPreparer(private val context: Context, private val files: FileAr
         }
     }
 
-    private fun image(file: File, mime: String, name: String): OutgoingAttachment {
+    /** Where the camera writes a new photo. Not with the other temporary files, which a restart clears. */
+    fun newCaptureFile(): File {
+        val directory = File(context.cacheDir, "camera").apply { mkdirs() }
+        directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > STALE_CAPTURE_MS }?.forEach { it.delete() }
+        return File(directory, "${UUID.randomUUID()}.jpg")
+    }
+
+    /** A photo just taken: always re-encoded, which leaves behind everything the camera noted about it. */
+    fun prepareCapture(file: File): OutgoingAttachment {
+        if (file.length() == 0L) throw IOException("the camera returned nothing")
+        return image(file, "image/jpeg", "photo-${System.currentTimeMillis() / 1000}.jpg", recode = true)
+    }
+
+    private fun image(file: File, mime: String, name: String, recode: Boolean = false): OutgoingAttachment {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0) return OutgoingAttachment(file, AttachmentKind.FILE, mime, name)
         val rotation = runCatching { ExifInterface(file).rotationDegrees }.getOrDefault(0)
         val decode = BitmapFactory.Options().apply {
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PREVIEW_EDGE) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SHARE_EDGE) sample *= 2
             inSampleSize = sample
         }
         val decoded = BitmapFactory.decodeFile(file.path, decode) ?: return OutgoingAttachment(file, AttachmentKind.FILE, mime, name)
@@ -76,10 +94,19 @@ class AttachmentPreparer(private val context: Context, private val files: FileAr
         } else {
             Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
         }
-        // Where a photo was taken is nobody's business unless the user shares it on purpose.
-        stripLocation(file, mime)
         val preview = scratch(".jpg")
         FileOutputStream(preview).use { scale(upright, PREVIEW_EDGE).compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        // A large photo is made smaller, as other messengers do; sent as a document it stays as it is.
+        if (recode || (file.length() > SHARE_BYTES && mime in RECODABLE)) {
+            val (smaller, size) = compressForSharing(upright)
+            file.delete()
+            return OutgoingAttachment(
+                source = smaller, kind = AttachmentKind.IMAGE, mime = "image/jpeg", fileName = name.substringBeforeLast('.') + ".jpg",
+                width = size.first, height = size.second, thumbnail = thumbnail(upright), preview = preview,
+            )
+        }
+        // Where a photo was taken is nobody's business unless the user shares it on purpose.
+        stripLocation(file, mime)
         val sideways = rotation % 180 != 0
         return OutgoingAttachment(
             source = file, kind = AttachmentKind.IMAGE, mime = mime, fileName = name,
@@ -87,6 +114,18 @@ class AttachmentPreparer(private val context: Context, private val files: FileAr
             height = if (sideways) bounds.outWidth else bounds.outHeight,
             thumbnail = thumbnail(upright), preview = preview,
         )
+    }
+
+    /** A JPEG under [SHARE_BYTES], with its width and height. */
+    private fun compressForSharing(bitmap: Bitmap): Pair<File, Pair<Int, Int>> {
+        val target = scratch(".jpg")
+        var scaled = scale(bitmap, SHARE_EDGE)
+        for ((edge, quality) in listOf(SHARE_EDGE to 85, SHARE_EDGE to 75, SHARE_EDGE to 65, 1600 to 65, 1280 to 55)) {
+            scaled = scale(bitmap, edge)
+            FileOutputStream(target).use { scaled.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            if (target.length() <= SHARE_BYTES) break
+        }
+        return target to (scaled.width to scaled.height)
     }
 
     private fun stripLocation(file: File, mime: String) {
@@ -162,7 +201,7 @@ class VoiceRecorder(private val context: Context) {
             created.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             created.setAudioChannels(1)
             created.setAudioSamplingRate(44_100)
-            created.setAudioEncodingBitRate(48_000)
+            created.setAudioEncodingBitRate(32_000)
             created.setOutputFile(target.path)
             created.prepare()
             created.start()

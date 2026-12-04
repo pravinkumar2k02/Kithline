@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,31 +21,66 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.kithline.engine.RelayProblem
 import app.kithline.engine.RelaySettings
 
-/** Which public relays carry messages and call setup, and the optional relay for calls. */
+/**
+ * Which public relays carry messages and call setup, and the optional relay for calls.
+ * [onSetUpCallRelay] opens the provider's sign-up page.
+ */
 @Suppress("UnusedReceiverParameter") // Its children are spaced by the column they are placed in.
 @Composable
 fun ColumnScope.RelaySettingsForm(
     initial: RelaySettings,
     check: (RelaySettings) -> RelayProblem?,
     onSave: (RelaySettings) -> Unit,
+    onSetUpCallRelay: () -> Unit,
 ) {
-    var relays by rememberSaveable { mutableStateOf(initial.relays.joinToString("\n")) }
-    var turn by rememberSaveable { mutableStateOf(initial.turnUrl) }
-    var user by rememberSaveable { mutableStateOf(initial.turnUser) }
-    var password by rememberSaveable { mutableStateOf(initial.turnPassword) }
+    // Keyed on what is saved, so that credentials fetched elsewhere appear here.
+    var relays by rememberSaveable(initial) { mutableStateOf(initial.relays.joinToString("\n")) }
+    var turn by rememberSaveable(initial) { mutableStateOf(initial.turnUrl) }
+    var user by rememberSaveable(initial) { mutableStateOf(initial.turnUser) }
+    var password by rememberSaveable(initial) { mutableStateOf(initial.turnPassword) }
+    var enabled by rememberSaveable(initial) { mutableStateOf(initial.turnEnabled) }
     var problem by rememberSaveable { mutableStateOf<RelayProblem?>(null) }
+    val hideKeyboard = rememberKeyboardDismisser()
     val address = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
 
-    Text(stringResource(R.string.ds_relays_help))
-    OutlinedTextField(
-        relays, { relays = it.take(2000) }, label = { Text(stringResource(R.string.ds_relays_label)) },
-        keyboardOptions = address, minLines = 4, modifier = Modifier.fillMaxWidth(),
+    fun typed(on: Boolean = enabled) = RelaySettings(
+        relays = relays.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        turnUrl = turn.trim(), turnUser = user.trim(), turnPassword = password, turnEnabled = on,
     )
-    TextButton(onClick = { relays = RelaySettings.DEFAULT_RELAYS.joinToString("\n") }) {
-        Text(stringResource(R.string.ds_relays_defaults))
+
+    fun save(settings: RelaySettings) {
+        hideKeyboard()
+        problem = check(settings)
+        if (problem == null) onSave(settings)
     }
+
     Text(stringResource(R.string.ds_turn_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.ds_turn_help), style = MaterialTheme.typography.bodySmall)
+    val configured = turn.isNotBlank() && user.isNotBlank() && password.isNotEmpty()
+    SwitchRow(
+        stringResource(R.string.ds_turn_use),
+        stringResource(
+            when {
+                !configured -> R.string.ds_turn_state_none
+                enabled -> R.string.ds_turn_state_on
+                else -> R.string.ds_turn_state_off
+            },
+        ),
+        checked = enabled && configured,
+    ) { on ->
+        // Switching on without credentials goes to get them; switching off keeps them.
+        if (on && !configured) {
+            hideKeyboard()
+            onSetUpCallRelay()
+        } else {
+            enabled = on
+            save(typed(on))
+        }
+    }
+    OutlinedButton(onClick = {
+        hideKeyboard()
+        onSetUpCallRelay()
+    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ds_turn_get)) }
     OutlinedTextField(
         turn, { turn = it.take(1000) }, label = { Text(stringResource(R.string.ds_turn_url)) },
         keyboardOptions = address, modifier = Modifier.fillMaxWidth(),
@@ -58,6 +94,16 @@ fun ColumnScope.RelaySettingsForm(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
     )
+
+    Text(stringResource(R.string.ds_relays_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.ds_relays_help), style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(
+        relays, { relays = it.take(2000) }, label = { Text(stringResource(R.string.ds_relays_label)) },
+        keyboardOptions = address, minLines = 4, modifier = Modifier.fillMaxWidth(),
+    )
+    TextButton(onClick = { relays = RelaySettings.DEFAULT_RELAYS.joinToString("\n") }) {
+        Text(stringResource(R.string.ds_relays_defaults))
+    }
     problem?.let {
         val text = when (it) {
             RelayProblem.NO_RELAY -> R.string.ds_relays_none
@@ -66,15 +112,5 @@ fun ColumnScope.RelaySettingsForm(
         }
         Text(stringResource(text), color = MaterialTheme.colorScheme.error)
     }
-    Button(
-        onClick = {
-            val settings = RelaySettings(
-                relays = relays.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-                turnUrl = turn.trim(), turnUser = user.trim(), turnPassword = password,
-            )
-            problem = check(settings)
-            if (problem == null) onSave(settings)
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(stringResource(R.string.ds_save)) }
+    Button(onClick = { save(typed()) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ds_save)) }
 }

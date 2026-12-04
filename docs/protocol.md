@@ -41,10 +41,16 @@ relay; what was processed is remembered on the phone.
 
 ### Files
 
-Nothing is uploaded. The file stays on the sender's phone as ciphertext. The recipient sends an
+**Up to 2 MB** of ciphertext is left on the relays in pieces of 48 KiB, each an event of kind 4946
+signed by a key used once, filed under `d` = SHA-256("kithline/chunk/v1/<attachment id>/<n>") with
+an expiry of 14 days. Only someone who has the message knows the attachment id. The recipient
+assembles the pieces and accepts them only if the ciphertext hash matches.
+
+**Larger files, or pieces that cannot be had**, go from phone to phone. The recipient sends an
 encrypted `want` (attachment id, offset); the sender answers with a WebRTC offer for a data channel;
 answer and candidates follow, all as encrypted messages. Only files in a conversation the requester
-belongs to are served. The recipient verifies the ciphertext hash and resumes from where it stopped.
+belongs to are served. The connection uses address discovery (STUN) only, never the user's call
+relay. The recipient verifies the ciphertext hash and resumes from where it stopped.
 
 ## Groups
 

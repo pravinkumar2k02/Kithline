@@ -28,6 +28,15 @@ inventory. It cannot substitute another account's published keys, which are sign
 key. Without a server there are no one-time prekeys, so a new session relies on the signed prekeys;
 compromise of those before the first reply could expose a first message.
 
+**Files on public relays.** Pieces are ciphertext under a random per-file key, accepted only if the
+whole matches the hash in the message. A relay can withhold or damage them, in which case the file is
+fetched from the sender's phone.
+
+**Third-party sign-up page.** ExpressTURN's website runs inside the app in a restricted view: no
+script bridge, no file access, other sites open in the browser. The app reads three fields of the
+account page only when the user asks, accepts only ExpressTURN addresses from it, and then forgets
+the sign-in.
+
 **Contact code replaced on the way.** A link sent through a third party can be swapped for the
 attacker's own. The app then shows a different account id; scanning in person or comparing safety
 numbers detects it.

@@ -28,7 +28,13 @@
     <string name="chat_attach_media">Photo or video</string>
     <string name="chat_attach_view_once">Photo or video, view once</string>
     <string name="chat_attach_file">Document or other file</string>
-    <string name="chat_record">Record a voice message</string>
+    <string name="chat_record">Voice message: tap, or hold to talk</string>
+    <string name="chat_recording_hold">Recording %1$s · release to send, slide away to discard</string>
+    <string name="chat_record_short">Too short. Hold a little longer.</string>
+    <string name="chat_camera">Take a photo</string>
+    <string name="chat_attach_camera">Camera</string>
+    <string name="chat_camera_needed">Camera permission is needed to take a photo.</string>
+    <string name="chat_no_camera">No camera app is available.</string>
     <string name="chat_record_stop">Send voice message</string>
     <string name="chat_record_cancel">Discard recording</string>
     <string name="chat_recording">Recording %1$s</string>

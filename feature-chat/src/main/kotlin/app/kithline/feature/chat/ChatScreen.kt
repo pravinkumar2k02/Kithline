@@ -1,11 +1,7 @@
 package app.kithline.feature.chat
 
-import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,28 +17,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -73,8 +61,6 @@ import app.kithline.designsystem.Banner
 import app.kithline.designsystem.ConfirmDialog
 import app.kithline.designsystem.EmptyState
 import app.kithline.designsystem.VerifiedMark
-import app.kithline.designsystem.duration
-import app.kithline.designsystem.rememberPermissionGate
 import app.kithline.designsystem.shortTime
 import app.kithline.model.Contact
 import app.kithline.model.ContactTrust
@@ -352,78 +338,5 @@ fun ChatScreen(
             },
             confirmButton = { TextButton(onClick = { timerDialog = false }) { Text(stringResource(DesignR.string.ds_cancel)) } },
         )
-    }
-}
-
-@Composable
-private fun ComposerBar(composer: Composer, enabled: Boolean, nameOf: (String) -> String, viewModel: ChatViewModel) {
-    var attachMenu by remember { mutableStateOf(false) }
-    var viewOnce by rememberSaveable { mutableStateOf(false) }
-    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { viewModel.attach(it, viewOnce) } }
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.attach(it, false) } }
-    val gate = rememberPermissionGate(onDenied = { viewModel.notice.value = R.string.chat_mic_needed })
-
-    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            val context = composer.editing ?: composer.replyTo
-            if (context != null) {
-                Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (composer.editing != null) {
-                                stringResource(R.string.chat_editing)
-                            } else {
-                                stringResource(R.string.chat_replying, if (context.outgoing) stringResource(R.string.chat_you) else nameOf(context.senderId))
-                            },
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(context.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = {
-                        if (composer.editing != null) viewModel.edit(null) else viewModel.reply(null)
-                    }) { Icon(Icons.Filled.Close, stringResource(R.string.chat_close)) }
-                }
-            }
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val recording = composer.recordingMillis
-                if (recording != null) {
-                    IconButton(onClick = { viewModel.finishVoice(send = false) }) { Icon(Icons.Filled.Delete, stringResource(R.string.chat_record_cancel)) }
-                    Text(stringResource(R.string.chat_recording, duration(recording)), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                    FilledIconButton(onClick = { viewModel.finishVoice(send = true) }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_record_stop))
-                    }
-                } else {
-                    Box {
-                        IconButton(onClick = { attachMenu = true }, enabled = enabled) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach)) }
-                        DropdownMenu(attachMenu, onDismissRequest = { attachMenu = false }) {
-                            fun media(once: Boolean) {
-                                attachMenu = false
-                                viewOnce = once
-                                pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            }
-                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_attach_media)) }, onClick = { media(false) })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_attach_view_once)) }, onClick = { media(true) })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_attach_file)) }, onClick = {
-                                attachMenu = false
-                                pickFile.launch(arrayOf("*/*"))
-                            })
-                        }
-                    }
-                    OutlinedTextField(
-                        composer.text, viewModel::textChanged, placeholder = { Text(stringResource(R.string.chat_message_hint)) },
-                        modifier = Modifier.weight(1f), maxLines = 5, enabled = enabled,
-                    )
-                    if (composer.text.isBlank() && composer.editing == null) {
-                        FilledIconButton(onClick = { gate(listOf(Manifest.permission.RECORD_AUDIO)) { viewModel.startVoice() } }, enabled = enabled) {
-                            Icon(Icons.Filled.Mic, stringResource(R.string.chat_record))
-                        }
-                    } else {
-                        FilledIconButton(onClick = viewModel::send, enabled = composer.text.isNotBlank() && enabled) {
-                            Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send))
-                        }
-                    }
-                }
-            }
-        }
     }
 }

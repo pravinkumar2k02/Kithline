@@ -41,6 +41,9 @@ interface Backend {
     /** Where a known account is reached through relays; null with a server. */
     fun relayKeyOf(accountId: String): String? = null
 
+    /** A small file's ciphertext as left on the relays; null if it is not stored that way or not all there. */
+    suspend fun fetchStored(id: String, size: Long): ByteArray? = null
+
     /** Learns how to reach a contact, from their code. */
     fun remember(accountId: String, relayKey: String) {}
 

@@ -47,6 +47,7 @@ import app.kithline.designsystem.Screen
 import app.kithline.designsystem.ScrollColumn
 import app.kithline.designsystem.SwitchRow
 import app.kithline.designsystem.errorMessage
+import app.kithline.designsystem.rememberKeyboardDismisser
 import app.kithline.designsystem.rememberQrScanner
 import app.kithline.engine.DeviceSafetyNumber
 import app.kithline.engine.KithlineEngine
@@ -210,12 +211,16 @@ fun ContactScreen(onBack: () -> Unit, viewModel: ContactViewModel = hiltViewMode
                 }
             }
             var name by rememberSaveable(current.localName) { mutableStateOf(current.localName.orEmpty()) }
+            val hideKeyboard = rememberKeyboardDismisser()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     name, { name = it.take(64) }, label = { Text(stringResource(R.string.con_rename)) }, singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { viewModel.rename(name) }) { Text(stringResource(R.string.con_save)) }
+                TextButton(onClick = {
+                    hideKeyboard()
+                    viewModel.rename(name)
+                }) { Text(stringResource(R.string.con_save)) }
             }
             Text(stringResource(R.string.con_id_label), style = MaterialTheme.typography.labelLarge)
             Text(AccountIds.display(current.accountId), fontFamily = FontFamily.Monospace)

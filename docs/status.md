@@ -1,6 +1,26 @@
-# Status: 0.2.0 development build (3 December 2026)
+# Status: 0.3.0 pre-release (4 December 2026)
 
 This is an early build of part of a larger plan. It has had **no independent security review**.
+
+## New in 0.3.0
+
+* Photos straight from the camera; hold the round button to record a voice message, or tap.
+* Photos, voice messages and files up to 2 MB travel through the relays, so they arrive on any
+  network and while the other phone is away.
+* The call relay is used for calls only, can be switched off without losing its details, and can be
+  set up from ExpressTURN's own sign-up page inside the app.
+* Fixed: turning the phone locked the app; the keyboard stayed after saving; a photo or file was
+  lost if the app locked while the camera or picker was open.
+* The background connection notification is silent, off the lock screen, and one tap from its
+  switch.
+
+Checked for 0.3.0 on two Android 16 emulators with a shrunk build and the test relay: a camera photo
+and voice messages (held and tapped) arriving and downloading with the sender's app closed; no lock
+on rotation or theme change, still locking after 36 seconds away; a slow photo surviving the lock;
+the keyboard closing on Save; the call relay switch keeping its details; ExpressTURN's page loading
+in the app; no notification at all once its category is switched off, with messages still notifying.
+**Not tried:** signing in to a real ExpressTURN account and taking its credentials, the real public
+relays with file pieces, calls through a real TURN provider, and anything on a physical phone by us.
 
 ## New in 0.2.0
 
@@ -13,7 +33,7 @@ This is an early build of part of a larger plan. It has had **no independent sec
 
 ## What was verified
 
-**Automated** (`./gradlew test`, 108 tests): wire format and relay event ids; the libsignal session layer; file
+**Automated** (`./gradlew test`, 112 tests): wire format and relay event ids; the libsignal session layer; file
 and call keys; the server against a real PostgreSQL; complete clients against the real server; and
 complete clients with no server against an in-process relay: offline delivery, ordering, forged,
 tampered, impersonated and replayed events, key reset, direct file transfer with resume, calls,
@@ -88,7 +108,7 @@ S3 or MinIO storage, Android Telecom integration, sealed sender, channels, PSTN 
 
 ## Known limitations
 
-* Without a server: both apps must be running to transfer a file; people are added by code or link
+* Without a server: both apps must be running to transfer a file over 2 MB; people are added by code or link
   only; reinstalling creates a new account; contacts must share at least one relay.
 * Calls ring reliably only while the app is running, so keep **Stay connected in the background** on.
   Otherwise Kithline checks for messages about every 15 minutes.

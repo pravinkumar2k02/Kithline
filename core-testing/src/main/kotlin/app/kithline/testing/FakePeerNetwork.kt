@@ -23,7 +23,13 @@ class FakePeerNetwork {
 
     val candidatesReceived = AtomicLong()
 
-    fun factory() = PeerLinkFactory { _, onCandidate -> Link(onCandidate) }
+    /** What each connection was told to use. */
+    val configurations = java.util.concurrent.CopyOnWriteArrayList<app.kithline.protocol.IceConfig>()
+
+    fun factory() = PeerLinkFactory { ice, onCandidate ->
+        configurations.add(ice)
+        Link(onCandidate)
+    }
 
     private inner class Link(private val onCandidate: (IceCandidateData) -> Unit) : PeerLink {
         private val id = UUID.randomUUID().toString()

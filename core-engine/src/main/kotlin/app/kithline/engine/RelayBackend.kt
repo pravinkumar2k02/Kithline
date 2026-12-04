@@ -65,6 +65,12 @@ import kotlinx.serialization.Serializable
 /** The value stored as the "server address" of an account that has no server. */
 const val RELAY_ACCOUNT_URL = "relays:"
 
+/**
+ * Without a server, encrypted files up to this size are left on the relays in pieces, so that they
+ * arrive on any network and while the recipient is away. Larger ones go only from phone to phone.
+ */
+const val RELAY_FILE_LIMIT = 2L * 1024 * 1024
+
 private const val NAMESPACE = "relay"
 private const val PEERS = "relayPeer"
 private const val BOXES = "relayBox"
@@ -81,6 +87,7 @@ private const val BUNDLE_STAMP = "bundleStamp"
 private const val KIND_BUNDLE = 30078
 private const val KIND_MESSAGE = 4944
 private const val KIND_MOMENTARY = 24944
+private const val KIND_CHUNK = 4946
 private const val BUNDLE_ID = "kithline/bundle/v1"
 private const val MOMENTARY_TTL_SECONDS = 15L
 private const val LOOKBACK_SECONDS = 3L * 24 * 60 * 60
@@ -88,6 +95,13 @@ private const val REPUBLISH_MS = 12L * 60 * 60 * 1000
 private const val SEEN_RETENTION_MS = 8L * 24 * 60 * 60 * 1000
 private const val PADDING = 1024
 private const val MAX_RELAY_CONTENT = 120_000
+private const val UPLOADS = "relayUpload"
+// As base64 inside an event this stays under the 128 KiB that the stricter relays accept.
+private const val CHUNK_BYTES = 48 * 1024
+private const val CHUNK_LIFETIME_SECONDS = 14L * 24 * 60 * 60
+private const val CHUNK_TIMEOUT_MS = 90_000L
+private const val CHUNK_PATIENCE_MS = 30_000L
+private const val CHUNK_ATTEMPTS = 3
 
 /** What is wrong with settings the user typed. */
 enum class RelayProblem { NO_RELAY, BAD_RELAY, BAD_CALL_RELAY }
@@ -101,9 +115,13 @@ data class RelaySettings(
     val turnUrl: String = "",
     val turnUser: String = "",
     val turnPassword: String = "",
+    /** The user can switch the call relay off without losing its details. */
+    val turnEnabled: Boolean = true,
 ) {
     /** The call relay addresses, one entry each. */
     val callRelays: List<String> get() = turnUrl.split(' ', ',', '\n', '\r', '\t').filter { it.isNotEmpty() }
+
+    val usesCallRelay: Boolean get() = turnEnabled && callRelays.isNotEmpty()
 
     companion object {
         /** Free public relays that accept events without an account. Users can change the list. */
@@ -111,6 +129,10 @@ data class RelaySettings(
         val STUN = listOf("stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478")
     }
 }
+
+/** A file being left on the relays: which pieces have been accepted. */
+@Serializable
+private data class StoredUpload(val size: Long, val done: Set<Int> = emptySet(), val complete: Boolean = false)
 
 /** What an account publishes so that others can start an encrypted session with it. */
 @Serializable
@@ -174,7 +196,7 @@ class RelayBackend(
         settings.relays.isEmpty() -> RelayProblem.NO_RELAY
         settings.relays.any { !RelayPool.accepts(it, insecureHosts) } -> RelayProblem.BAD_RELAY
         // WebRTC refuses a TURN server without credentials, which would stop every call.
-        settings.callRelays.isNotEmpty() &&
+        settings.usesCallRelay &&
             (!settings.callRelays.all(CALL_RELAY::matches) || settings.turnUser.isBlank() || settings.turnPassword.isEmpty()) ->
             RelayProblem.BAD_CALL_RELAY
         else -> null
@@ -489,20 +511,84 @@ class RelayBackend(
     override suspend fun iceConfig(): IceConfig {
         val settings = settings()
         val servers = mutableListOf(IceServer(RelaySettings.STUN))
-        if (settings.callRelays.isNotEmpty() && problem(settings) != RelayProblem.BAD_CALL_RELAY) {
+        if (settings.usesCallRelay && problem(settings) != RelayProblem.BAD_CALL_RELAY) {
             servers.add(IceServer(settings.callRelays, settings.turnUser.trim(), settings.turnPassword))
         }
         return IceConfig(servers, 3600)
     }
 
-    /** Nothing is uploaded: the file stays on this phone and is sent directly when asked for. */
-    override suspend fun createUpload(size: Long) =
-        UploadState(Bytes.random(24).toHex(), size, Limits.DEFAULT_PART_BYTES, emptyList(), true, Long.MAX_VALUE / 2)
+    private fun upload(id: String): StoredUpload? =
+        text(UPLOADS, id)?.let { Protocol.json.decodeFromString(StoredUpload.serializer(), it) }
 
-    override suspend fun uploadState(id: String) = UploadState(id, 0, Limits.DEFAULT_PART_BYTES, emptyList(), true, Long.MAX_VALUE / 2)
+    @Synchronized
+    private fun changeUpload(id: String, change: (StoredUpload) -> StoredUpload) {
+        upload(id)?.let { save(UPLOADS, id, Protocol.json.encodeToString(StoredUpload.serializer(), change(it))) }
+    }
 
-    override suspend fun uploadPart(id: String, part: Int, bytes: ByteArray, sha256: ByteArray) = Unit
-    override suspend fun completeUpload(id: String) = uploadState(id)
-    override suspend fun deleteAttachment(id: String) = Unit
+    private fun state(id: String, upload: StoredUpload?) = if (upload == null) {
+        // Nothing is uploaded: the file stays on this phone and is sent directly when asked for.
+        UploadState(id, 0, Limits.DEFAULT_PART_BYTES, emptyList(), true, Long.MAX_VALUE / 2)
+    } else {
+        UploadState(id, upload.size, CHUNK_BYTES, upload.done.sorted(), upload.complete, Long.MAX_VALUE / 2)
+    }
+
+    override suspend fun createUpload(size: Long): UploadState {
+        val id = Bytes.random(24).toHex()
+        if (size in 1..RELAY_FILE_LIMIT) {
+            save(UPLOADS, id, Protocol.json.encodeToString(StoredUpload.serializer(), StoredUpload(size)))
+        }
+        return state(id, upload(id))
+    }
+
+    override suspend fun uploadState(id: String) = state(id, upload(id))
+
+    /** The name a piece is filed under. Only someone told the file's id can work it out. */
+    private fun chunkName(id: String, part: Int) = Bytes.sha256("kithline/chunk/v1/$id/$part".toByteArray()).toHex()
+
+    override suspend fun uploadPart(id: String, part: Int, bytes: ByteArray, sha256: ByteArray) {
+        if (upload(id) == null) return
+        val now = clock() / 1000
+        val tags = listOf(listOf("d", chunkName(id, part)), listOf("expiration", (now + CHUNK_LIFETIME_SECONDS).toString()))
+        // The bytes are already encrypted with a key that travels only inside the message.
+        relays().publish(Nostr.sign(RelaySigningKey(RelaySigningKey.newSecret()).signer(), now, KIND_CHUNK, tags, bytes.toBase64()))
+        changeUpload(id) { it.copy(done = it.done + part) }
+    }
+
+    override suspend fun completeUpload(id: String): UploadState {
+        changeUpload(id) { it.copy(complete = true) }
+        return uploadState(id)
+    }
+
+    override suspend fun deleteAttachment(id: String) = secrets.delete(UPLOADS, id)
+
+    override suspend fun fetchStored(id: String, size: Long): ByteArray? {
+        if (size !in 1..RELAY_FILE_LIMIT) return null
+        val count = ((size + CHUNK_BYTES - 1) / CHUNK_BYTES).toInt()
+        val names = (0 until count).associateBy { chunkName(id, it) }
+        val pieces = HashMap<Int, ByteArray>()
+        fun piece(event: NostrEvent): Pair<Int, ByteArray>? {
+            val part = names[event.tag("d")] ?: return null
+            val bytes = runCatching { event.content.fromBase64() }.getOrNull() ?: return null
+            val expected = minOf(CHUNK_BYTES.toLong(), size - part.toLong() * CHUNK_BYTES).toInt()
+            return if (event.kind == KIND_CHUNK && bytes.size == expected) part to bytes else null
+        }
+        for (attempt in 1..CHUNK_ATTEMPTS) {
+            val missing = names.filterValues { it !in pieces }.keys.toList()
+            if (missing.isEmpty()) break
+            val events = relays().query(
+                listOf(NostrFilter(kinds = listOf(KIND_CHUNK), identifiers = missing)),
+                CHUNK_TIMEOUT_MS, CHUNK_PATIENCE_MS,
+            ) { found -> found.mapNotNullTo(HashSet()) { names[it.tag("d")] }.size >= missing.size }
+            val found = events.mapNotNull(::piece)
+            found.forEach { (part, bytes) -> pieces.putIfAbsent(part, bytes) }
+            // Nothing at all means it was never left here, or is long gone: no point asking again.
+            if (found.isEmpty()) break
+        }
+        if (pieces.size < count) return null
+        val whole = ByteArray(size.toInt())
+        pieces.forEach { (part, bytes) -> bytes.copyInto(whole, part * CHUNK_BYTES) }
+        return whole
+    }
+
     override suspend fun download(id: String, offset: Long, consume: suspend (InputStream, resumed: Boolean) -> Unit): Unit = unsupported()
 }

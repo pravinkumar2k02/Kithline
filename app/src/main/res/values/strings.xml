@@ -14,5 +14,5 @@
     <string name="notify_new_message">New message</string>
     <string name="notify_missed_call">Missed call</string>
     <string name="notify_connection_title">Kithline is connected</string>
-    <string name="notify_connection_text">Waiting for messages and calls. Turn this off in Settings.</string>
+    <string name="notify_connection_text">You can hide this under Settings in Kithline.</string>
 </resources>
