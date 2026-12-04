@@ -19,6 +19,7 @@ and voice messages (held and tapped) arriving and downloading with the sender's 
 on rotation or theme change, still locking after 36 seconds away; a slow photo surviving the lock;
 the keyboard closing on Save; the call relay switch keeping its details; ExpressTURN's page loading
 in the app; no notification at all once its category is switched off, with messages still notifying.
+A release build also installed over 0.2.0 and started on an emulator with networking off.
 **Not tried:** signing in to a real ExpressTURN account and taking its credentials, the real public
 relays with file pieces, calls through a real TURN provider, and anything on a physical phone by us.
 
@@ -48,7 +49,7 @@ recording consent, cutting off a removed member).
 | Messages both ways, read marks, delivery while the other app was closed | Worked |
 | Voice call, with a matching security code | Worked; a relayed call ran 105 seconds without interruption |
 | Video call | Connected |
-| File of 5 MB straight from phone to phone, direct and through the call relay | Arrived byte for byte |
+| File of 5 MB straight from phone to phone, direct and through the call relay (0.2.0; files no longer use the call relay) | Arrived byte for byte |
 | Group chat on two phones, leaving | Worked |
 | Group voice call on three phones | Worked for several minutes; each pair showed matching codes, the three pairs different ones |
 | Recording a group call: consent, withdrawal, saved recording | Worked |

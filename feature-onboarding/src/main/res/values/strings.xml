@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="onb_welcome_title">Welcome to Kithline</string>
-    <string name="onb_welcome_body">Private messages, files and calls between phones, with no server of your own to run. Free public relays carry encrypted messages and call setup. Calls and files go straight from phone to phone.</string>
+    <string name="onb_welcome_body">Private messages, files and calls between phones, with no server of your own to run. Free public relays carry encrypted messages, call setup and files up to 2 MB. Calls and larger files go between the phones.</string>
     <string name="onb_welcome_warning">This is early software that has not had an independent security audit. Do not rely on it where a failure would put someone in danger.</string>
     <string name="onb_get_started">Get started</string>
     <string name="onb_own_server">I run my own Kithline server</string>

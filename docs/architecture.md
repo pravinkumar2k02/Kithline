@@ -9,9 +9,9 @@ started as a new project in its own directory and repository; none of those proj
 ## Two ways to run it
 
 **Without a server (the default from 0.2.0).** Two phones are enough. Free public relays that speak
-the Nostr protocol carry encrypted messages and call setup, and hold messages while the other phone
-is offline. Calls and files go straight from phone to phone. If a network blocks direct connections,
-the user can enter the details of a TURN relay.
+the Nostr protocol carry encrypted messages, call setup and files up to 2 MB, and hold them while
+the other phone is offline. Calls and larger files go straight from phone to phone. If a network
+blocks direct calls, the user can set up a TURN relay.
 
 **With your own server.** The server of 0.1.0 still works and is still tested: it stores and
 forwards ciphertext, keeps encrypted files, and adds phone-number lookup, online status, reports

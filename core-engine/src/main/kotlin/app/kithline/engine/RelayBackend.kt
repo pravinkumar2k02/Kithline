@@ -526,7 +526,7 @@ class RelayBackend(
     }
 
     private fun state(id: String, upload: StoredUpload?) = if (upload == null) {
-        // Nothing is uploaded: the file stays on this phone and is sent directly when asked for.
+        // Too large for the relays: the file stays on this phone and is sent directly when asked for.
         UploadState(id, 0, Limits.DEFAULT_PART_BYTES, emptyList(), true, Long.MAX_VALUE / 2)
     } else {
         UploadState(id, upload.size, CHUNK_BYTES, upload.done.sorted(), upload.complete, Long.MAX_VALUE / 2)

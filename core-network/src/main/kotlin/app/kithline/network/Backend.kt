@@ -29,10 +29,10 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * How a device reaches other devices: either a Kithline server, or public relays with direct
- * phone-to-phone file transfer. Everything above this interface is the same for both.
+ * phone-to-phone transfer of large files. Everything above this interface is the same for both.
  */
 interface Backend {
-    /** True without a server: no phone directory, presence or file storage, and files travel directly. */
+    /** True without a server: no phone directory or presence, and only small files can be left for later. */
     val serverless: Boolean get() = false
 
     /** The key contacts need to reach this account when there is no server. */

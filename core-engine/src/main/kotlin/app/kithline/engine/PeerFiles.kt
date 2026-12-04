@@ -49,8 +49,8 @@ fun interface PeerLinkFactory {
 }
 
 /**
- * Moves attachment ciphertext straight from one phone to another when there is no server to hold
- * it. Both apps must be running. The connection is negotiated inside the encrypted session, so it
+ * Moves attachment ciphertext straight from one phone to another when there is no server and it
+ * was not left on the relays. Both apps must be running. The connection is negotiated inside the encrypted session, so it
  * is bound to both identities, and the bytes are already encrypted with the file's own key.
  */
 class PeerFiles(
