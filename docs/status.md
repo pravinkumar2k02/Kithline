@@ -1,6 +1,16 @@
-# Status: 0.3.0 pre-release (4 December 2026)
+# Status: 0.3.1 (4 December 2026)
 
 This is an early build of part of a larger plan. It has had **no independent security review**.
+
+## New in 0.3.1
+
+* **Use the call relay for large files**: an optional switch, off by default, that lets files over
+  2 MB go through the user's TURN relay when the phones cannot reach each other directly.
+
+Checked on two Android 16 emulators, which cannot reach each other directly, with a shrunk build
+and the development call relay: with the switch off a 3 MB file stayed at 0 bytes; with it on at
+both ends it arrived byte for byte; a second file also arrived byte for byte with **Always relay
+calls** on at the receiving end. **Not tried:** ExpressTURN or any other real provider.
 
 ## New in 0.3.0
 
@@ -34,7 +44,7 @@ relays with file pieces, calls through a real TURN provider, and anything on a p
 
 ## What was verified
 
-**Automated** (`./gradlew test`, 112 tests): wire format and relay event ids; the libsignal session layer; file
+**Automated** (`./gradlew test`, 113 tests): wire format and relay event ids; the libsignal session layer; file
 and call keys; the server against a real PostgreSQL; complete clients against the real server; and
 complete clients with no server against an in-process relay: offline delivery, ordering, forged,
 tampered, impersonated and replayed events, key reset, direct file transfer with resume, calls,

@@ -10,7 +10,8 @@
   exists, its name or who is in it. Every member sees the others and can see their relay addresses.
 * **Direct connections reveal IP addresses** to the person on the other end of a call or file
   transfer, and in a group call to everyone in it. **Always relay calls** (needs a TURN relay)
-  prevents that.
+  prevents that: large files then go through the relay if the user allows it, and otherwise are not
+  sent.
 * **No third-party push, analytics or crash reporting.**
 * **Reciprocal presence.** Online and last-seen are off by default; you see others' only if you
   share yours.

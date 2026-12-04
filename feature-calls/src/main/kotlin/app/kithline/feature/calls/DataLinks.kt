@@ -31,7 +31,7 @@ private const val BUFFER_LIMIT_BYTES = 1L shl 20
 private const val BUFFER_POLL_MS = 100L
 private const val CLOSE_LINGER_MS = 1_500L
 
-/** WebRTC data channels that carry attachment ciphertext straight to a contact's phone. */
+/** WebRTC data channels that carry attachment ciphertext to a contact's phone. */
 @Singleton
 class WebRtcDataLinks @Inject constructor(
     private val calls: WebRtcCalls,
@@ -40,12 +40,17 @@ class WebRtcDataLinks @Inject constructor(
     private val closing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun create(ice: IceConfig, onCandidate: (IceCandidateData) -> Unit): PeerLink {
-        // A direct connection shows each phone the other's address, and the call relay is for calls only.
-        if (runBlocking { preferences.current().relayCallsOnly }) throw IOException("direct transfer is off while addresses are hidden")
+        // A direct connection shows each phone the other's address. With addresses hidden, a file can only
+        // go through the call relay, which is offered here only if the user lets files use it.
+        val hidden = runBlocking { preferences.current().relayCallsOnly }
+        if (hidden && ice.servers.none { server -> server.urls.any { it.startsWith("turn") } }) {
+            throw IOException("direct transfer is off while addresses are hidden")
+        }
         return try {
             val configuration = PeerConnection.RTCConfiguration(iceServers(ice)).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+                if (hidden) iceTransportsType = PeerConnection.IceTransportsType.RELAY
             }
             Link(calls.factory, configuration, onCandidate)
         } catch (e: LinkageError) {

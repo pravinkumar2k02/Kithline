@@ -42,7 +42,9 @@ data or Wi-Fi. Relays cannot read anything, but they can see IP addresses, timin
 
 Some mobile and office networks block direct calls. If calls show "Reconnecting", open **Settings >
 Connection** and switch on **Use a call relay**: ExpressTURN's own sign-up page opens in the app, and
-after signing in one tap takes over your free credentials. Only calls use it.
+after signing in one tap takes over your free credentials. Calls use it. To send files over 2 MB
+across such networks too, switch on **Use the call relay for large files**; it spends the same
+allowance.
 
 ### With your own server (optional)
 

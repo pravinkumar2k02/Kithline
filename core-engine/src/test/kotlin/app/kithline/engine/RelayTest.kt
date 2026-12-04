@@ -421,6 +421,30 @@ class RelayTest {
     }
 
     @Test
+    fun largeFilesUseTheCallRelayOnlyWhenAllowed() {
+        val (alice, bob) = pair()
+        val allowed = RelaySettings(
+            relays = listOf(relay.url), turnUrl = "turn:relay.example:3478", turnUser = "u", turnPassword = "p", turnForFiles = true,
+        )
+        alice.engine.saveRelaySettings(allowed)
+        bob.engine.saveRelaySettings(allowed)
+        alice.connect()
+        bob.connect()
+        val id = sendFile(alice, bob, Random(15).nextBytes(2_500_000))
+        await("message") { bob.chats.message(alice.id, id) != null }
+        bob.engine.transfers.resume(alice.id, id)
+        await("download") { bob.status(alice, id) == TransferStatus.DONE }
+        assertTrue(peers.configurations.size >= 2)
+        assertTrue(peers.configurations.all { config -> config.servers.any { "turn:relay.example:3478" in it.urls } })
+
+        // Switching the call relay off takes it away from files too, and the choice is remembered.
+        alice.engine.saveRelaySettings(allowed.copy(turnEnabled = false))
+        assertFalse(alice.engine.api.relayCarriesFiles)
+        assertTrue(alice.engine.relaySettings().turnForFiles)
+        assertTrue(ExpressTurn.apply(alice.engine.relaySettings(), "user", "secret", "")!!.usesCallRelayForFiles)
+    }
+
+    @Test
     fun expressTurnCredentialsBecomeCallRelaySettings() {
         val base = RelaySettings(turnEnabled = false)
         val applied = ExpressTurn.apply(base, " user1 ", "secret", "free.expressturn.com:3478")!!

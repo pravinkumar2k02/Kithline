@@ -35,6 +35,9 @@ interface Backend {
     /** True without a server: no phone directory or presence, and only small files can be left for later. */
     val serverless: Boolean get() = false
 
+    /** Whether a file sent from phone to phone may go through the call relay. */
+    val relayCarriesFiles: Boolean get() = false
+
     /** The key contacts need to reach this account when there is no server. */
     fun ownRelayKey(): String? = null
 

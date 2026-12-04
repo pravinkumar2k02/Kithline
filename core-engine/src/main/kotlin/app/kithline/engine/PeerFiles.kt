@@ -49,9 +49,10 @@ fun interface PeerLinkFactory {
 }
 
 /**
- * Moves attachment ciphertext straight from one phone to another when there is no server and it
- * was not left on the relays. Both apps must be running. The connection is negotiated inside the encrypted session, so it
- * is bound to both identities, and the bytes are already encrypted with the file's own key.
+ * Moves attachment ciphertext from one phone to another when there is no server and it was not
+ * left on the relays: directly, or through the call relay if the user allows that. Both apps must
+ * be running. The connection is negotiated inside the encrypted session, so it is bound to both
+ * identities, and the bytes are already encrypted with the file's own key.
  */
 class PeerFiles(
     private val ctx: EngineContext,
@@ -70,9 +71,10 @@ class PeerFiles(
     private val fetching = ConcurrentHashMap<String, Exchange>()
     private val serving = ConcurrentHashMap<String, Exchange>()
 
-    /** Files never go through a call relay: its allowance is for calls. Only address discovery is used. */
-    private suspend fun directOnly(): IceConfig {
+    /** The call relay's allowance is for calls unless the user lets files use it too; otherwise only address discovery is used. */
+    private suspend fun fileConnection(): IceConfig {
         val config = ctx.api.iceConfig()
+        if (ctx.api.relayCarriesFiles) return config
         val servers = config.servers.mapNotNull { server ->
             val urls = server.urls.filterNot { it.startsWith("turn") }
             if (urls.isEmpty()) null else IceServer(urls)
@@ -131,7 +133,7 @@ class PeerFiles(
                 }
                 found
             } ?: throw NetworkFailure(IOException("the contact's phone did not answer"))
-            val created = factory.create(directOnly(), collect)
+            val created = factory.create(fileConnection(), collect)
             link = created
             val answer = created.acceptOffer(offer.sdp)
             send(peer, FileSignal.Answer(transferId, answer))
@@ -210,7 +212,7 @@ class PeerFiles(
         var forwarding: kotlinx.coroutines.Job? = null
         var consuming: kotlinx.coroutines.Job? = null
         try {
-            val created = factory.create(directOnly(), collect)
+            val created = factory.create(fileConnection(), collect)
             link = created
             val offer = created.createOffer()
             send(exchange.peer, FileSignal.Offer(request.transferId, offer))

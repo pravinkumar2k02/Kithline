@@ -49,8 +49,10 @@ assembles the pieces and accepts them only if the ciphertext hash matches.
 **Larger files, or pieces that cannot be had**, go from phone to phone. The recipient sends an
 encrypted `want` (attachment id, offset); the sender answers with a WebRTC offer for a data channel;
 answer and candidates follow, all as encrypted messages. Only files in a conversation the requester
-belongs to are served. The connection uses address discovery (STUN) only, never the user's call
-relay. The recipient verifies the ciphertext hash and resumes from where it stopped.
+belongs to are served. The connection uses address discovery (STUN) only, unless the user lets
+large files use their call relay (off by default). With **Always relay calls** on, a file goes only
+through that relay, and without the permission not at all. The recipient verifies the ciphertext
+hash and resumes from where it stopped.
 
 ## Groups
 

@@ -29,7 +29,7 @@
     <string name="set_notifications_sender">Name only</string>
     <string name="set_notifications_hidden">Neither</string>
     <string name="set_relay">Always relay calls</string>
-    <string name="set_relay_summary">Hides your IP address from the person you call. Needs a call relay and may lower quality. Files over 2 MB are then not sent from phone to phone.</string>
+    <string name="set_relay_summary">Hides your IP address from the person you call. Needs a call relay and may lower quality. Files over 2 MB are then sent only if large files may use the call relay.</string>
     <string name="set_relay_needs">Needs a call relay. Switch one on under Connection first.</string>
     <string name="set_reset_keys">Reset encryption keys</string>
     <string name="set_reset_keys_confirm">New identity keys are created for this device. Every contact is warned that your safety number changed, and messages still on the way to you are lost.</string>

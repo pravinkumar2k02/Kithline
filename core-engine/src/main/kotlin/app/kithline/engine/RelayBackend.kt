@@ -117,11 +117,15 @@ data class RelaySettings(
     val turnPassword: String = "",
     /** The user can switch the call relay off without losing its details. */
     val turnEnabled: Boolean = true,
+    /** Files too large for the relays may use the call relay too. Off unless asked for: it spends the allowance. */
+    val turnForFiles: Boolean = false,
 ) {
     /** The call relay addresses, one entry each. */
     val callRelays: List<String> get() = turnUrl.split(' ', ',', '\n', '\r', '\t').filter { it.isNotEmpty() }
 
     val usesCallRelay: Boolean get() = turnEnabled && callRelays.isNotEmpty()
+
+    val usesCallRelayForFiles: Boolean get() = turnForFiles && usesCallRelay
 
     companion object {
         /** Free public relays that accept events without an account. Users can change the list. */
@@ -507,6 +511,8 @@ class RelayBackend(
     override suspend fun acknowledge(ids: List<String>) = markSeen(ids)
 
     // --- Calls and files ---
+
+    override val relayCarriesFiles: Boolean get() = settings().usesCallRelayForFiles
 
     override suspend fun iceConfig(): IceConfig {
         val settings = settings()

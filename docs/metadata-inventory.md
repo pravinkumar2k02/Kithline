@@ -9,7 +9,7 @@
 | Public relay, for files up to 2 MB | Encrypted pieces, their size and expiry, and the IP addresses that leave and collect them |
 | ExpressTURN, if the user signs up | The email address and password the user gives them, and their own usage records |
 | STUN servers (Google and Cloudflare by default) | IP addresses and times when a call or direct file transfer starts |
-| TURN relay the user adds | IP addresses, times and volume of calls and files that go through it |
+| TURN relay the user adds | IP addresses, times and volume of calls, and of large files if the user lets them use it |
 | The other person | Your IP address during a call or file transfer, unless **Always relay calls** is on |
 | Group members | The group's name and every member's account id, relay key and chosen name |
 

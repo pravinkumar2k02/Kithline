@@ -11,7 +11,7 @@ started as a new project in its own directory and repository; none of those proj
 **Without a server (the default from 0.2.0).** Two phones are enough. Free public relays that speak
 the Nostr protocol carry encrypted messages, call setup and files up to 2 MB, and hold them while
 the other phone is offline. Calls and larger files go straight from phone to phone. If a network
-blocks direct calls, the user can set up a TURN relay.
+blocks direct calls, the user can set up a TURN relay, and may let large files use it too.
 
 **With your own server.** The server of 0.1.0 still works and is still tested: it stores and
 forwards ciphertext, keeps encrypted files, and adds phone-number lookup, online status, reports
@@ -96,8 +96,9 @@ flowchart LR
 5. **Small files wait on the relays, large ones travel directly.** From 0.3.0 ciphertext up to
    2 MB is left on the relays in pieces, so photos and voice messages arrive on any network and
    while the other phone is away. Larger files use a WebRTC data channel, need both apps running,
-   and never use the call relay, whose free allowance the owner wants kept for calls. This leans
-   harder on free public relays, which may limit or refuse it.
+   and stay off the call relay, keeping its free allowance for calls, unless the user switches that
+   on (from 0.3.1). Leaving small files on public relays leans harder on them; they may limit or
+   refuse it.
 6. **Groups are pairwise.** Each group message is encrypted once per member over the one-to-one
    sessions. The brief suggested sender keys; their one advantage is that a server can copy a single
    ciphertext to everyone, and here there is no server to do that. Pairwise sessions keep forward

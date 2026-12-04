@@ -18,11 +18,13 @@
     <string name="ds_relays_none">Add at least one relay.</string>
     <string name="ds_relays_bad">A relay address must begin with wss://</string>
     <string name="ds_turn_title">Call relay (optional)</string>
-    <string name="ds_turn_help">Calls go straight between the phones. Some mobile and office networks block that, and then a call relay (TURN) passes the encrypted call on. Only voice and video calls use it; messages, photos and files never do.</string>
+    <string name="ds_turn_help">Calls go straight between the phones. Some mobile and office networks block that, and then a call relay (TURN) passes the encrypted call on. Messages, photos and voice messages never use it. Files over 2 MB do only if you switch that on.</string>
     <string name="ds_turn_use">Use a call relay</string>
     <string name="ds_turn_state_on">On for calls</string>
     <string name="ds_turn_state_off">Off. Your details are kept.</string>
     <string name="ds_turn_state_none">Not set up. Switch on to get your own free credentials.</string>
+    <string name="ds_turn_files">Use the call relay for large files</string>
+    <string name="ds_turn_files_help">Helps files over 2 MB get through between different networks. Both phones must be online. Uses up your relay allowance.</string>
     <string name="ds_turn_get">Sign up or sign in at ExpressTURN</string>
     <string name="ds_express_title">ExpressTURN account</string>
     <string name="ds_express_help">This is ExpressTURN\'s own website; what you type goes to them and Kithline does not read it. Create your free account or sign in. When your dashboard shows a TURN username and password, tap the button below.</string>

@@ -39,13 +39,14 @@ fun ColumnScope.RelaySettingsForm(
     var user by rememberSaveable(initial) { mutableStateOf(initial.turnUser) }
     var password by rememberSaveable(initial) { mutableStateOf(initial.turnPassword) }
     var enabled by rememberSaveable(initial) { mutableStateOf(initial.turnEnabled) }
+    var forFiles by rememberSaveable(initial) { mutableStateOf(initial.turnForFiles) }
     var problem by rememberSaveable { mutableStateOf<RelayProblem?>(null) }
     val hideKeyboard = rememberKeyboardDismisser()
     val address = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
 
     fun typed(on: Boolean = enabled) = RelaySettings(
         relays = relays.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-        turnUrl = turn.trim(), turnUser = user.trim(), turnPassword = password, turnEnabled = on,
+        turnUrl = turn.trim(), turnUser = user.trim(), turnPassword = password, turnEnabled = on, turnForFiles = forFiles,
     )
 
     fun save(settings: RelaySettings) {
@@ -76,6 +77,15 @@ fun ColumnScope.RelaySettingsForm(
             enabled = on
             save(typed(on))
         }
+    }
+    SwitchRow(
+        stringResource(R.string.ds_turn_files),
+        stringResource(R.string.ds_turn_files_help),
+        checked = forFiles && enabled && configured,
+        enabled = enabled && configured,
+    ) { on ->
+        forFiles = on
+        save(typed())
     }
     OutlinedButton(onClick = {
         hideKeyboard()
